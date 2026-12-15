@@ -1,0 +1,6 @@
+{
+  "name": "LIVE CITY BUILD",
+  "description": "Interactive 3D isometric low-poly digital world simulator with realistic desi & modern traffic, trains, 100+ professions, engagement-based structures, and Reels Record Mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

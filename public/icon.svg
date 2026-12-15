@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#0f172a"/>
+  <!-- Isometric green base -->
+  <polygon points="256,396 86,306 256,216 426,306" fill="#22c55e"/>
+  <polygon points="86,306 256,396 256,422 86,332" fill="#15803d"/>
+  <polygon points="426,306 256,396 256,422 426,332" fill="#166534"/>
+  <!-- High-Rise Tower -->
+  <polygon points="210,126 280,164 280,316 210,278" fill="#e2e8f0"/>
+  <polygon points="280,164 350,126 350,278 280,316" fill="#94a3b8"/>
+  <polygon points="280,88 350,126 280,164 210,126" fill="#0284c7"/>
+  <!-- Lit Tower Windows -->
+  <polygon points="224,158 244,169 244,191 224,180" fill="#fde047"/>
+  <polygon points="252,173 270,183 270,205 252,195" fill="#fde047"/>
+  <polygon points="224,202 244,213 244,235 224,224" fill="#38bdf8"/>
+  <polygon points="252,217 270,227 270,249 252,239" fill="#fde047"/>
+  <!-- Red-Roof House -->
+  <polygon points="134,254 196,288 196,346 134,312" fill="#fef3c7"/>
+  <polygon points="196,288 244,262 244,320 196,346" fill="#fde68a"/>
+  <polygon points="189,212 252,258 196,292 126,254" fill="#dc2626"/>
+</svg>
