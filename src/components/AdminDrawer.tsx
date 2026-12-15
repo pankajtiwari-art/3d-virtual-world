@@ -1,27 +1,57 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Award,
+  Brain,
   Briefcase,
+  CloudRain,
+  Crown,
   Download,
+  Flame,
   Globe,
   Heart,
+  Landmark,
+  Leaf,
   Moon,
+  Music,
   Navigation,
+  PartyPopper,
   Pause,
   Play,
+  Radio,
   RotateCcw,
   Search,
+  Shield,
   Sparkles,
+  Stethoscope,
   Sun,
+  Trophy,
   Upload,
   UserPlus,
+  Users,
+  Volume2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { JOB_CATEGORIES, JOBS, getJobById } from '../data/jobs';
-import { getFreePlots, searchJobs } from '../game/cityStore';
-import { CityState, Gender, SimSpeed, StructureType } from '../game/types';
+import { evaluateAchievements } from '../game/achievements';
+import {
+  CitizenHealthFilter,
+  filterCitizens,
+  formatRupees,
+  getFreePlots,
+  searchJobs,
+} from '../game/cityStore';
+import {
+  CityState,
+  Gender,
+  LandmarkId,
+  SimSpeed,
+  StructureType,
+  WeatherMode,
+} from '../game/types';
 import { PWAInstallButton } from './PWAInstallButton';
 
-export type AdminTab = 'add' | 'work' | 'family' | 'world' | 'save';
+export type AdminTab = 'add' | 'find' | 'work' | 'family' | 'world' | 'goals' | 'save';
 
 interface AdminDrawerProps {
   open: boolean;
@@ -30,13 +60,16 @@ interface AdminDrawerProps {
   onClose: () => void;
   state: CityState;
   simSpeed: SimSpeed;
+  sfxEnabled: boolean;
+  bgmEnabled: boolean;
+  aiAutoThink: boolean;
   preselectedPlot: string;
   preselectedCitizenForWork: string;
   onClearPreselections: () => void;
   onSpawnCitizen: (payload: {
     username: string;
     gender: Gender;
-    structureType: StructureType;
+    structureType: Exclude<StructureType, 'mansion'>;
     plotId: number | 'auto' | string;
     jobId: string;
   }) => string | null;
@@ -44,9 +77,19 @@ interface AdminDrawerProps {
   onPairMates: (citizenAId: string, citizenBId: string) => string | null;
   onUnpairCitizen: (citizenId: string) => void;
   onToggleNight: () => void;
+  onToggleSfx: () => void;
+  onToggleBgm: () => void;
+  onToggleAiAutoThink: () => void;
+  onChangeWeather: (weather: WeatherMode) => void;
   onChangeSimSpeed: (speed: SimSpeed) => void;
   onFlyToCitizen: (citizenId: string) => void;
+  onInspectCitizen: (citizenId: string) => void;
+  onFollowCitizen: (citizenId: string) => void;
   onFlyToPlot: (plotId: number) => void;
+  onOpenLandmark: (landmarkId: LandmarkId) => void;
+  onDistributeBonus: () => void;
+  onRunHealthCamp: () => void;
+  onCelebrateFestival: () => void;
   onResetCamera: () => void;
   onExportJson: () => void;
   onImportJson: (raw: string) => string | null;
@@ -60,6 +103,9 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
   onClose,
   state,
   simSpeed,
+  sfxEnabled,
+  bgmEnabled,
+  aiAutoThink,
   preselectedPlot,
   preselectedCitizenForWork,
   onClearPreselections,
@@ -68,9 +114,19 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
   onPairMates,
   onUnpairCitizen,
   onToggleNight,
+  onToggleSfx,
+  onToggleBgm,
+  onToggleAiAutoThink,
+  onChangeWeather,
   onChangeSimSpeed,
   onFlyToCitizen,
+  onInspectCitizen,
+  onFollowCitizen,
   onFlyToPlot,
+  onOpenLandmark,
+  onDistributeBonus,
+  onRunHealthCamp,
+  onCelebrateFestival,
   onResetCamera,
   onExportJson,
   onImportJson,
@@ -79,10 +135,16 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
   // Add Citizen form state
   const [username, setUsername] = useState('');
   const [gender, setGender] = useState<Gender>('Male');
-  const [structureType, setStructureType] = useState<StructureType>('house');
+  const [structureType, setStructureType] =
+    useState<Exclude<StructureType, 'mansion'>>('house');
   const [plotChoice, setPlotChoice] = useState<string>('auto');
   const [spawnJobId, setSpawnJobId] = useState<string>('chaiwala');
   const [spawnError, setSpawnError] = useState<string | null>(null);
+
+  // Quick-Search & Filter Citizens tab state
+  const [citizenQuery, setCitizenQuery] = useState('');
+  const [citizenCategory, setCitizenCategory] = useState<string>('All');
+  const [citizenHealthFilter, setCitizenHealthFilter] = useState<CitizenHealthFilter>('all');
 
   // Work tab state
   const [workCitizenId, setWorkCitizenId] = useState<string>(state.citizens[0]?.id ?? '');
@@ -97,12 +159,14 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
   // World tab state
   const [flyTarget, setFlyTarget] = useState<string>(state.citizens[0]?.id ?? '');
 
+  // Milestones category filter
+  const [goalCat, setGoalCat] = useState<string>('All');
+
   // Import JSON state
   const [importText, setImportText] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Sync external pre-selections (from clicking empty plot, tower, or citizen)
   React.useEffect(() => {
     if (preselectedPlot) {
       setPlotChoice(preselectedPlot);
@@ -137,6 +201,16 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
     () => searchJobs(jobQuery, jobCategory),
     [jobQuery, jobCategory]
   );
+  const filteredCitizens = useMemo(
+    () =>
+      filterCitizens(state.citizens, {
+        query: citizenQuery,
+        jobCategory: citizenCategory,
+        healthStatus: citizenHealthFilter,
+      }),
+    [state.citizens, citizenQuery, citizenCategory, citizenHealthFilter]
+  );
+  const milestones = useMemo(() => evaluateAchievements(state), [state]);
 
   const pairedCouples = useMemo(() => {
     const seen = new Set<string>();
@@ -198,9 +272,11 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
 
   const tabs: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
     { id: 'add', label: 'Add', icon: <UserPlus className="w-3.5 h-3.5" /> },
+    { id: 'find', label: 'Find', icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'work', label: 'Jobs', icon: <Briefcase className="w-3.5 h-3.5" /> },
     { id: 'family', label: 'Mates', icon: <Heart className="w-3.5 h-3.5" /> },
     { id: 'world', label: 'World', icon: <Globe className="w-3.5 h-3.5" /> },
+    { id: 'goals', label: 'Goals', icon: <Trophy className="w-3.5 h-3.5" /> },
     { id: 'save', label: 'Data', icon: <Download className="w-3.5 h-3.5" /> },
   ];
 
@@ -210,35 +286,41 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
     <aside
       data-testid="admin-drawer"
       aria-label="Developer Control Panel"
-      className="pointer-events-auto fixed bottom-0 left-0 right-0 sm:top-16 sm:right-4 sm:bottom-4 sm:left-auto z-40 flex max-h-[78vh] sm:max-h-none sm:w-[360px] flex-col rounded-t-2xl sm:rounded-2xl border border-slate-700/90 bg-slate-950/95 text-slate-100 shadow-2xl"
+      className="pointer-events-auto fixed bottom-0 left-0 right-0 sm:top-16 sm:right-4 sm:bottom-4 sm:left-auto z-40 flex max-h-[80vh] sm:max-h-none sm:w-[376px] flex-col rounded-t-2xl sm:rounded-2xl border border-slate-700/90 bg-slate-950/95 text-slate-100 shadow-2xl"
     >
       {/* Drawer Header */}
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
         <div>
-          <h2 className="text-sm font-bold text-white">City Control Panel</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-bold text-white">City Control Panel</h2>
+            <span className="rounded bg-amber-500/20 border border-amber-400/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+              {milestones.mayorRank}
+            </span>
+          </div>
           <p className="text-[11px] text-slate-400">
-            {JOBS.length} professions · {freePlots.length} empty plots
+            {JOBS.length} roles · {freePlots.length} empty plots · {milestones.unlockedCount}/{milestones.totalCount} goals
           </p>
         </div>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Close Admin Panel"
+          aria-label="Dismiss Control Panel"
           className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Navigation Tabs */}
-      <nav aria-label="Admin Sections" className="grid grid-cols-5 gap-1 border-b border-slate-800 p-2">
+      {/* 7-Section Compact Navigation Bar */}
+      <nav aria-label="Admin Sections" className="grid grid-cols-7 gap-1 border-b border-slate-800 p-1.5">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
+            data-testid={`tab-${t.id}`}
             onClick={() => onTabChange(t.id)}
             aria-current={activeTab === t.id ? 'page' : undefined}
-            className={`flex flex-col sm:flex-row items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            className={`flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === t.id
                 ? 'bg-amber-500 text-slate-950'
                 : 'text-slate-300 hover:bg-slate-800 hover:text-white'
@@ -300,7 +382,9 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
               <select
                 id="structure-tier"
                 value={structureType}
-                onChange={(e) => setStructureType(e.target.value as StructureType)}
+                onChange={(e) =>
+                  setStructureType(e.target.value as Exclude<StructureType, 'mansion'>)
+                }
                 className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-white focus:border-amber-400 focus:outline-none"
               >
                 <option value="cabin">Wooden Cabin — Like</option>
@@ -341,7 +425,7 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
 
             <div>
               <label htmlFor="spawn-job" className="block text-xs font-semibold text-slate-300">
-                Starting Profession
+                Starting Profession ({JOBS.length} roles)
               </label>
               <select
                 id="spawn-job"
@@ -351,7 +435,7 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
               >
                 {JOBS.map((j) => (
                   <option key={j.id} value={j.id}>
-                    {j.title}
+                    {j.title} ({j.category})
                   </option>
                 ))}
               </select>
@@ -373,7 +457,147 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
           </form>
         )}
 
-        {/* TAB 2: ASSIGN / CHANGE WORK (108 JOBS SEARCHABLE) */}
+        {/* TAB 2: QUICK-SEARCH & FILTER CITIZENS */}
+        {activeTab === 'find' && (
+          <div className="space-y-3" data-testid="citizen-search-panel">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" />
+              <input
+                type="search"
+                data-testid="citizen-search-input"
+                aria-label="Search citizens by name, job, illness, or thought"
+                value={citizenQuery}
+                onChange={(e) => setCitizenQuery(e.target.value)}
+                placeholder="Search name, job, mood, illness..."
+                className="w-full rounded-lg border border-slate-700 bg-slate-900 pl-8 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                aria-label="Filter citizens by job category"
+                data-testid="citizen-filter-category"
+                value={citizenCategory}
+                onChange={(e) => setCitizenCategory(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-slate-200 focus:border-amber-400 focus:outline-none"
+              >
+                <option value="All">All Job Roles</option>
+                {JOB_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                aria-label="Filter citizens by health status"
+                data-testid="citizen-filter-health"
+                value={citizenHealthFilter}
+                onChange={(e) => setCitizenHealthFilter(e.target.value as CitizenHealthFilter)}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-slate-200 focus:border-amber-400 focus:outline-none"
+              >
+                <option value="all">All Health / Status</option>
+                <option value="healthy">Healthy Only</option>
+                <option value="sick">Sick (Any Bimari)</option>
+                <option value="deceased">Deceased</option>
+                <option value="cremated">Cremated at Shanti Dham</option>
+                <option value="vip">VIP Residents</option>
+                <option value="no_bank">No Bank Account</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span data-testid="citizen-filter-count">
+                Showing {filteredCitizens.length} of {state.citizens.length} citizens
+              </span>
+              {(citizenQuery || citizenCategory !== 'All' || citizenHealthFilter !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCitizenQuery('');
+                    setCitizenCategory('All');
+                    setCitizenHealthFilter('all');
+                  }}
+                  className="text-amber-400 hover:underline cursor-pointer"
+                >
+                  Clear Filters
+                </button>
+              )}
+            </div>
+
+            <ul className="max-h-[420px] space-y-2 overflow-y-auto pr-1 city-scroll">
+              {filteredCitizens.map((c) => {
+                const job = getJobById(c.jobId);
+                return (
+                  <li
+                    key={c.id}
+                    className="rounded-lg border border-slate-800 bg-slate-900/90 p-2.5 text-xs space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-white truncate">
+                          {c.displayName ? `${c.displayName} (${c.username})` : c.username}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate">
+                          {job.title} · {c.hasBankAccount ? formatRupees(c.bankBalance) : 'No Bank'}
+                        </div>
+                      </div>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                          c.isDead
+                            ? 'bg-rose-950 text-rose-300 border border-rose-500/40'
+                            : c.illness !== 'Healthy'
+                              ? 'bg-amber-950 text-amber-300 border border-amber-500/40'
+                              : 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
+                        }`}
+                      >
+                        {c.isDead ? (c.isCremated ? 'Cremated' : 'Deceased') : c.illness}
+                      </span>
+                    </div>
+
+                    {!c.isDead && (
+                      <div className="text-[10px] text-violet-300 truncate">
+                        AI Mood: {c.brain.mood} — &ldquo;{c.brain.thought}&rdquo;
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onInspectCitizen(c.id);
+                          if (!c.isCremated) onFlyToCitizen(c.id);
+                        }}
+                        className="flex-1 rounded bg-sky-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-sky-500 cursor-pointer"
+                      >
+                        Inspect Card
+                      </button>
+                      {!c.isCremated && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onInspectCitizen(c.id);
+                            onFollowCitizen(c.id);
+                          }}
+                          className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:bg-slate-700 cursor-pointer"
+                        >
+                          Follow
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+              {filteredCitizens.length === 0 && (
+                <p className="py-8 text-center text-xs text-slate-500">
+                  No citizens match your search filters.
+                </p>
+              )}
+            </ul>
+          </div>
+        )}
+
+        {/* TAB 3: ASSIGN / CHANGE WORK (155 JOBS SEARCHABLE) */}
         {activeTab === 'work' && (
           <div className="space-y-3">
             <div>
@@ -399,10 +623,10 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                 <Search className="pointer-events-none absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" />
                 <input
                   type="search"
-                  aria-label="Search 100+ professions"
+                  aria-label="Search professions"
                   value={jobQuery}
                   onChange={(e) => setJobQuery(e.target.value)}
-                  placeholder="Search 108 jobs (Chaiwala, Police, Farmer...)"
+                  placeholder={`Search ${JOBS.length} jobs (Constable, Robber, Purohit...)`}
                   className="w-full rounded-lg border border-slate-700 bg-slate-900 pl-8 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                 />
               </div>
@@ -441,7 +665,9 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                     className={`w-full flex items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer ${
                       isCurrent
                         ? 'border-amber-400 bg-amber-500/15 text-amber-200'
-                        : 'border-slate-800 bg-slate-900/80 text-slate-200 hover:border-slate-600 hover:bg-slate-800'
+                        : job.isEvil
+                          ? 'border-rose-900/60 bg-rose-950/20 text-rose-200 hover:border-rose-500/60 hover:bg-rose-950/50'
+                          : 'border-slate-800 bg-slate-900/80 text-slate-200 hover:border-slate-600 hover:bg-slate-800'
                     }`}
                   >
                     <div className="min-w-0">
@@ -456,16 +682,11 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                   </button>
                 );
               })}
-              {filteredJobs.length === 0 && (
-                <p className="py-6 text-center text-xs text-slate-500">
-                  No matching profession found.
-                </p>
-              )}
             </div>
           </div>
         )}
 
-        {/* TAB 3: PAIR MATE / FAMILY */}
+        {/* TAB 4: PAIR MATE / FAMILY */}
         {activeTab === 'family' && (
           <div className="space-y-4">
             <form onSubmit={handlePairSubmit} className="space-y-3">
@@ -562,16 +783,98 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
           </div>
         )}
 
-        {/* TAB 4: WORLD CONTROLS */}
+        {/* TAB 5: WORLD CONTROLS (Weather, Audio, Gemini AI Auto-Brain, Policies, 6 Landmarks) */}
         {activeTab === 'world' && (
           <div className="space-y-4">
-            {/* Day / Night Mode */}
+            {/* Weather Effects */}
             <div>
-              <span className="block text-xs font-semibold text-slate-300">Atmosphere</span>
+              <span className="block text-xs font-semibold text-slate-300">3D Weather Effects</span>
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { mode: 'clear' as WeatherMode, label: 'Clear', icon: <Sun className="w-3.5 h-3.5" /> },
+                    { mode: 'rain' as WeatherMode, label: 'Rain', icon: <CloudRain className="w-3.5 h-3.5" /> },
+                    { mode: 'leaves' as WeatherMode, label: 'Leaves', icon: <Leaf className="w-3.5 h-3.5" /> },
+                  ] as const
+                ).map((w) => (
+                  <button
+                    key={w.mode}
+                    type="button"
+                    data-testid={`weather-${w.mode}`}
+                    onClick={() => onChangeWeather(w.mode)}
+                    aria-pressed={state.weather === w.mode}
+                    className={`flex items-center justify-center gap-1 rounded-lg border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                      state.weather === w.mode
+                        ? 'border-sky-400 bg-sky-600 text-white'
+                        : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {w.icon}
+                    <span>{w.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Web Audio Soundscape & Gemini AI Auto-Think */}
+            <div className="space-y-1.5">
+              <span className="block text-xs font-semibold text-slate-300">
+                City Audio & Autonomous Gemini Brains
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleSfx}
+                  aria-pressed={sfxEnabled}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold cursor-pointer ${
+                    sfxEnabled
+                      ? 'border-emerald-400 bg-emerald-600 text-white'
+                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>City SFX: {sfxEnabled ? 'On' : 'Off'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleBgm}
+                  aria-pressed={bgmEnabled}
+                  className={`flex items-center justify-center gap-1.5 rounded-lg border py-2 text-xs font-semibold cursor-pointer ${
+                    bgmEnabled
+                      ? 'border-violet-400 bg-violet-600 text-white'
+                      : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  <Music className="w-3.5 h-3.5" />
+                  <span>Music: {bgmEnabled ? 'On' : 'Off'}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                data-testid="toggle-ai-auto"
+                onClick={onToggleAiAutoThink}
+                aria-pressed={aiAutoThink}
+                className={`w-full flex items-center justify-between rounded-lg border px-3 py-2 text-xs font-semibold cursor-pointer ${
+                  aiAutoThink
+                    ? 'border-violet-400 bg-violet-600/25 text-violet-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Brain className="w-4 h-4 text-violet-400" />
+                  <span>Auto Gemini Brain Pulse</span>
+                </span>
+                <span className="font-bold">{aiAutoThink ? 'LIVE' : 'Manual'}</span>
+              </button>
+            </div>
+
+            {/* Day / Night & Speed */}
+            <div className="space-y-2">
               <button
                 type="button"
                 onClick={onToggleNight}
-                className="mt-1.5 w-full flex items-center justify-between rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="w-full flex items-center justify-between rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   {state.isNight ? (
@@ -579,16 +882,12 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                   ) : (
                     <Sun className="w-4 h-4 text-amber-400" />
                   )}
-                  <span>{state.isNight ? 'Night Mode (Lamps & Windows Lit)' : 'Daylight Mode'}</span>
+                  <span>{state.isNight ? 'Night Mode (Stars & Lamps Lit)' : 'Daylight Mode'}</span>
                 </span>
                 <span className="text-amber-400">Switch</span>
               </button>
-            </div>
 
-            {/* Simulation Speed */}
-            <div>
-              <span className="block text-xs font-semibold text-slate-300">Simulation Speed</span>
-              <div className="mt-1.5 grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 {(
                   [
                     { speed: 0 as SimSpeed, label: 'Pause', icon: <Pause className="w-3.5 h-3.5" /> },
@@ -601,7 +900,7 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                     type="button"
                     onClick={() => onChangeSimSpeed(item.speed)}
                     aria-pressed={simSpeed === item.speed}
-                    className={`flex items-center justify-center gap-1 rounded-lg border py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`flex items-center justify-center gap-1 rounded-lg border py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                       simSpeed === item.speed
                         ? 'border-amber-400 bg-amber-500 text-slate-950'
                         : 'border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -614,52 +913,134 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
               </div>
             </div>
 
-            {/* Camera Fly-To Citizen */}
+            {/* Mayor City Policies */}
+            <div className="border-t border-slate-800 pt-3">
+              <span className="block text-xs font-semibold text-slate-300">Mayor City Policies</span>
+              <div className="mt-1.5 grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  onClick={onDistributeBonus}
+                  className="flex flex-col items-center gap-1 rounded-lg border border-emerald-700/60 bg-emerald-950/40 p-2 text-[10px] font-semibold text-emerald-300 hover:bg-emerald-900/60 cursor-pointer"
+                >
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>+₹50k Bonus</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onRunHealthCamp}
+                  className="flex flex-col items-center gap-1 rounded-lg border border-sky-700/60 bg-sky-950/40 p-2 text-[10px] font-semibold text-sky-300 hover:bg-sky-900/60 cursor-pointer"
+                >
+                  <Stethoscope className="w-3.5 h-3.5" />
+                  <span>Heal Camp</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onCelebrateFestival}
+                  className="flex flex-col items-center gap-1 rounded-lg border border-amber-700/60 bg-amber-950/40 p-2 text-[10px] font-semibold text-amber-300 hover:bg-amber-900/60 cursor-pointer"
+                >
+                  <PartyPopper className="w-3.5 h-3.5" />
+                  <span>City Utsav</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 6 Civic & VIP Landmarks Quick Jump */}
+            <div className="border-t border-slate-800 pt-3">
+              <span className="block text-xs font-semibold text-slate-300">
+                6 Civic Landmarks & VIP Estate
+              </span>
+              <div className="mt-1.5 grid grid-cols-1 gap-1.5">
+                <button
+                  type="button"
+                  data-testid="jump-mansion"
+                  onClick={() => onOpenLandmark('mansion')}
+                  className="flex items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-950/40 px-3 py-2 text-left text-xs font-semibold text-amber-200 hover:bg-amber-900/50 cursor-pointer"
+                >
+                  <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                  <span className="truncate">Tiwari Mansion (@pankaj_tiwari.0)</span>
+                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="jump-bank"
+                    onClick={() => onOpenLandmark('bank')}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-emerald-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Landmark className="w-3.5 h-3.5 shrink-0" />
+                    <span>City Bank</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="jump-media"
+                    onClick={() => onOpenLandmark('media_house')}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-rose-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
+                    <span>Media House</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="jump-police"
+                    onClick={() => onOpenLandmark('police_station')}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-sky-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>Police HQ</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="jump-hospital"
+                    onClick={() => onOpenLandmark('hospital')}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-xs font-semibold text-teal-300 hover:bg-slate-800 cursor-pointer"
+                  >
+                    <Stethoscope className="w-3.5 h-3.5 shrink-0" />
+                    <span>Hospital</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  data-testid="jump-cremation"
+                  onClick={() => onOpenLandmark('cremation_ground')}
+                  className="flex items-center gap-2 rounded-lg border border-orange-700/60 bg-orange-950/40 px-3 py-2 text-left text-xs font-semibold text-orange-200 hover:bg-orange-900/50 cursor-pointer"
+                >
+                  <Flame className="w-4 h-4 text-orange-400 shrink-0" />
+                  <span className="truncate">Shanti Dham Moksha Ghat ({state.cremationLog.length})</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Inspect & Fly-To Citizen */}
             <div className="border-t border-slate-800 pt-3">
               <label htmlFor="fly-citizen" className="block text-xs font-semibold text-slate-300">
-                Camera Fly-To Citizen (with Confetti)
+                Inspect & Fly-To Citizen
               </label>
-              <div className="mt-1.5 flex gap-2">
+              <div className="mt-1.5 flex gap-1.5">
                 <select
                   id="fly-citizen"
                   value={effectiveFlyTarget}
                   onChange={(e) => setFlyTarget(e.target.value)}
-                  className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
+                  className="flex-1 min-w-0 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
                 >
                   {state.citizens.map((c) => (
                     <option key={c.id} value={c.id}>
-                      {c.username}
+                      {c.displayName ? `${c.displayName} (${c.username})` : c.username}
+                      {c.isDead ? (c.isCremated ? ' [Cremated]' : ' [Dead]') : ''}
                     </option>
                   ))}
                 </select>
                 <button
                   type="button"
-                  onClick={() => effectiveFlyTarget && onFlyToCitizen(effectiveFlyTarget)}
+                  onClick={() => {
+                    if (effectiveFlyTarget) {
+                      onInspectCitizen(effectiveFlyTarget);
+                      onFlyToCitizen(effectiveFlyTarget);
+                    }
+                  }}
                   className="flex items-center gap-1 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 cursor-pointer shrink-0"
                 >
                   <Navigation className="w-3.5 h-3.5" />
-                  <span>Fly To</span>
+                  <span>Go</span>
                 </button>
-              </div>
-            </div>
-
-            {/* Quick Fly-To Buildings */}
-            <div>
-              <span className="block text-xs font-semibold text-slate-300">Jump to Building</span>
-              <div className="mt-1.5 max-h-36 space-y-1 overflow-y-auto city-scroll">
-                {state.buildings.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => onFlyToPlot(b.plotId)}
-                    className="w-full flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-left text-xs text-slate-200 hover:bg-slate-800 cursor-pointer"
-                  >
-                    <span className="truncate font-medium">{b.name}</span>
-                    <span className="font-mono-num text-[11px] text-slate-400 ml-2 shrink-0">
-                      Plot #{b.plotId}
-                    </span>
-                  </button>
-                ))}
               </div>
             </div>
 
@@ -674,13 +1055,123 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
           </div>
         )}
 
-        {/* TAB 5: DATA PERSISTENCE & PWA */}
+        {/* TAB 6: CITY ACHIEVEMENTS & MILESTONES PANEL */}
+        {activeTab === 'goals' && (
+          <div className="space-y-3" data-testid="achievements-panel">
+            {/* Mayor Rank Card */}
+            <div className="rounded-xl border border-amber-500/50 bg-amber-950/30 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Award className="w-5 h-5 text-amber-400" />
+                  <div>
+                    <div className="text-xs font-bold text-amber-200" data-testid="mayor-rank-title">
+                      {milestones.mayorRank}
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      {milestones.unlockedCount} of {milestones.totalCount} Milestones Unlocked
+                    </div>
+                  </div>
+                </div>
+                <div className="font-mono-num text-sm font-extrabold text-amber-300">
+                  {milestones.totalXp} XP
+                </div>
+              </div>
+
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full bg-amber-400 transition-all"
+                  style={{ width: `${milestones.rankProgressPct}%` }}
+                />
+              </div>
+              <div className="text-[10px] text-slate-400">
+                {milestones.nextRankName
+                  ? `Next Rank: ${milestones.nextRankName} (${milestones.nextRankXp} XP)`
+                  : 'Maximum Mayor Rank Achieved!'}
+              </div>
+            </div>
+
+            {/* Category Pills */}
+            <div className="flex flex-wrap gap-1">
+              {['All', 'Population', 'Buildings', 'Economy', 'Civic', 'AI & World'].map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setGoalCat(cat)}
+                  className={`rounded-md px-2 py-1 text-[10px] font-semibold cursor-pointer ${
+                    goalCat === cat
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'bg-slate-900 border border-slate-800 text-slate-300 hover:bg-slate-800'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Achievements List */}
+            <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1 city-scroll">
+              {milestones.achievements
+                .filter((a) => goalCat === 'All' || a.category === goalCat)
+                .map((ach) => {
+                  const pct = Math.min(100, Math.round((ach.current / ach.target) * 100));
+                  return (
+                    <li
+                      key={ach.id}
+                      className={`rounded-lg border p-2.5 text-xs space-y-1.5 ${
+                        ach.unlocked
+                          ? 'border-emerald-500/50 bg-emerald-950/30'
+                          : 'border-slate-800 bg-slate-900/90'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-bold text-white flex items-center gap-1.5">
+                            <Trophy
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                ach.unlocked ? 'text-amber-400' : 'text-slate-600'
+                              }`}
+                            />
+                            <span className="truncate">{ach.title}</span>
+                          </div>
+                          <p className="text-[10px] text-slate-400 mt-0.5">{ach.description}</p>
+                        </div>
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[10px] font-bold shrink-0 ${
+                            ach.unlocked
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-800 text-slate-400'
+                          }`}
+                        >
+                          +{ach.xp} XP
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full ${ach.unlocked ? 'bg-emerald-400' : 'bg-sky-500'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono-num text-[10px] text-slate-400 shrink-0">
+                          {ach.id === 'vault_3cr'
+                            ? `${formatRupees(ach.current)} / ₹3Cr`
+                            : `${Math.min(ach.current, ach.target)} / ${ach.target}`}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
+            </ul>
+          </div>
+        )}
+
+        {/* TAB 7: DATA PERSISTENCE & PWA */}
         {activeTab === 'save' && (
           <div className="space-y-4">
             <p className="text-xs text-slate-400 leading-relaxed">
-              Every citizen, house, tower, job, and couple auto-saves to your browser&apos;s{' '}
-              <code className="text-slate-200">localStorage</code>. Back up or move your city anytime
-              with JSON.
+              Every citizen, AI brain memory, building, bank account, and cremation log auto-saves
+              to <code className="text-slate-200">localStorage</code>. Back up or transfer your city
+              anytime with JSON.
             </p>
 
             <div className="grid grid-cols-2 gap-2">
@@ -722,7 +1213,7 @@ export const AdminDrawer: React.FC<AdminDrawerProps> = ({
                   setImportText(e.target.value);
                   setImportError(null);
                 }}
-                placeholder='{"version":1,"buildings":[...],"citizens":[...]}'
+                placeholder='{"version":3,"buildings":[...],"citizens":[...]}'
                 className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 font-mono text-[11px] text-slate-200 placeholder:text-slate-600 focus:border-amber-400 focus:outline-none"
               />
               {importError && (

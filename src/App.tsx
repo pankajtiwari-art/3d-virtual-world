@@ -1,28 +1,49 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AdminDrawer, AdminTab } from './components/AdminDrawer';
 import { InspectorCard } from './components/InspectorCard';
+import { NewsTicker } from './components/NewsTicker';
 import { OfflineIndicator } from './components/PWAInstallButton';
 import { ReelsHeader } from './components/ReelsHeader';
 import { getJobById } from './data/jobs';
+import { evaluateAchievements } from './game/achievements';
+import { CityAudioEngine } from './game/audio/CityAudioEngine';
 import {
+  applyCitizenBrainChat,
+  applyCitizenBrainThought,
   assignJobToCitizen,
+  celebrateCityFestival,
   createInitialCityState,
+  distributeCityBonus,
+  formatRupees,
   getCityStats,
+  killCitizen,
   loadCityStateFromStorage,
+  markCitizenCremated,
+  openBankAccount,
   pairCitizensAsMates,
   parseCityState,
+  reviveCitizen,
+  runMassHealthCamp,
   saveCityStateToStorage,
   serializeCityState,
+  setCitizenIllness,
+  setCityWeather,
   spawnCitizenAndStructure,
   unpairCitizen,
+  updateBankBalance,
 } from './game/cityStore';
 import { CityEngine } from './game/three/CityEngine';
 import {
+  AmbulanceTelemetry,
+  CitizenLiveTelemetry,
   CityState,
+  DeathCause,
   Gender,
   InspectorSelection,
+  LandmarkId,
   SimSpeed,
   StructureType,
+  WeatherMode,
 } from './game/types';
 
 export default function App() {
@@ -32,23 +53,50 @@ export default function App() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminTab, setAdminTab] = useState<AdminTab>('add');
   const [selection, setSelection] = useState<InspectorSelection>(null);
+  const [followingCitizenId, setFollowingCitizenId] = useState<string | null>(null);
+  const [liveTelemetry, setLiveTelemetry] = useState<CitizenLiveTelemetry | null>(null);
+  const [ambulance, setAmbulance] = useState<AmbulanceTelemetry>({
+    phase: 'idle',
+    citizenId: null,
+    citizenName: null,
+  });
+  const [sfxEnabled, setSfxEnabled] = useState(false);
+  const [bgmEnabled, setBgmEnabled] = useState(false);
+  const [aiAutoThink, setAiAutoThink] = useState(false);
+  const [brainLoadingCitizenId, setBrainLoadingCitizenId] = useState<string | null>(null);
+  const [brainError, setBrainError] = useState<string | null>(null);
   const [preselectedPlot, setPreselectedPlot] = useState('');
   const [preselectedCitizenForWork, setPreselectedCitizenForWork] = useState('');
   const [toast, setToast] = useState<string | null>(null);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<CityEngine | null>(null);
+  const audioRef = useRef<CityAudioEngine | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const stateRef = useRef<CityState>(cityState);
+  const unlockedIdsRef = useRef<Set<string>>(
+    new Set(evaluateAchievements(cityState).achievements.filter((a) => a.unlocked).map((a) => a.id))
+  );
+
+  useEffect(() => {
+    stateRef.current = cityState;
+  }, [cityState]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3800);
   }, []);
 
-  // Mark playing state for verification hooks
+  // Mark playing state for verification hooks & mount procedural Web Audio engine
   useEffect(() => {
     document.body.dataset.state = 'playing';
+    const audio = new CityAudioEngine();
+    audioRef.current = audio;
+    return () => {
+      audio.dispose();
+      audioRef.current = null;
+    };
   }, []);
 
   // Mount Three.js engine once in isolated container
@@ -57,7 +105,26 @@ export default function App() {
     if (!container) return;
 
     const engine = new CityEngine(container, {
-      onSelect: (sel) => setSelection(sel),
+      onSelect: (sel) => {
+        setSelection(sel);
+        setBrainError(null);
+        if (sel?.kind !== 'citizen') {
+          setFollowingCitizenId(null);
+        }
+      },
+      onFollowStop: () => setFollowingCitizenId(null),
+      onTelemetry: (telemetry) => setLiveTelemetry(telemetry),
+      onAmbulanceUpdate: (status) => {
+        setAmbulance(status);
+        audioRef.current?.setAmbulanceActive(
+          status.phase === 'en_route' || status.phase === 'to_cremation'
+        );
+      },
+      onCremationComplete: (citizenId) => {
+        audioRef.current?.playCremationBell();
+        setCityState((prev) => markCitizenCremated(prev, citizenId));
+        showToast('Sacred cremation completed at Shanti Dham Moksha Ghat');
+      },
     });
     engineRef.current = engine;
     engine.syncCityState(cityState);
@@ -70,24 +137,174 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Sync CityState -> 3D Engine & localStorage auto-save
+  // Sync CityState -> 3D Engine, Audio Environment, Achievement Unlocks & localStorage
   useEffect(() => {
     saveCityStateToStorage(cityState);
     engineRef.current?.syncCityState(cityState);
-  }, [cityState]);
+    audioRef.current?.updateEnvironment(cityState.weather, cityState.isNight);
+
+    const evalRes = evaluateAchievements(cityState);
+    for (const ach of evalRes.achievements) {
+      if (ach.unlocked && !unlockedIdsRef.current.has(ach.id)) {
+        unlockedIdsRef.current.add(ach.id);
+        audioRef.current?.playAchievementFanfare();
+        showToast(`Milestone Unlocked: ${ach.title} (+${ach.xp} XP)`);
+        break;
+      }
+    }
+  }, [cityState, showToast]);
 
   // Sync SimSpeed -> 3D Engine
   useEffect(() => {
     engineRef.current?.setSimSpeed(simSpeed);
   }, [simSpeed]);
 
+  // Sync tracked & followed citizen -> 3D Engine
+  useEffect(() => {
+    const trackedId = selection?.kind === 'citizen' ? selection.id : followingCitizenId;
+    engineRef.current?.setTrackedCitizen(trackedId);
+  }, [selection, followingCitizenId]);
+
+  useEffect(() => {
+    engineRef.current?.setFollowCitizen(followingCitizenId);
+  }, [followingCitizenId]);
+
   const stats = useMemo(() => getCityStats(cityState), [cityState]);
+
+  const buildBrainPayload = useCallback(
+    (citizenId: string, mode: 'think' | 'chat', userMessage?: string) => {
+      const curr = stateRef.current;
+      const citizen = curr.citizens.find((c) => c.id === citizenId);
+      if (!citizen || citizen.isDead) return null;
+      const job = getJobById(citizen.jobId);
+      const mate = citizen.mateId
+        ? curr.citizens.find((m) => m.id === citizen.mateId)?.username ?? 'Single'
+        : 'Single';
+      const zone =
+        liveTelemetry && liveTelemetry.citizenId === citizen.id
+          ? liveTelemetry.zone
+          : 'Live City Avenue';
+
+      return {
+        mode,
+        userMessage,
+        citizen: {
+          username: citizen.username,
+          displayName: citizen.displayName,
+          gender: citizen.gender,
+          jobTitle: job.title,
+          jobCategory: job.category,
+          isEvil: Boolean(job.isEvil),
+          isVip: Boolean(citizen.isVip),
+          hasBankAccount: citizen.hasBankAccount,
+          bankBalance: citizen.bankBalance,
+          illness: citizen.illness,
+          mateName: mate,
+          personality: citizen.brain.personality,
+          mood: citizen.brain.mood,
+          memories: citizen.brain.memories,
+          zone,
+        },
+        cityContext: {
+          weather: curr.weather,
+          isNight: curr.isNight,
+          population: getCityStats(curr).population,
+          recentNews: curr.newsFeed.slice(0, 3).map((n) => n.headline),
+        },
+      };
+    },
+    [liveTelemetry]
+  );
+
+  const handleBrainThink = useCallback(
+    async (citizenId: string) => {
+      const payload = buildBrainPayload(citizenId, 'think');
+      if (!payload) return;
+      setBrainLoadingCitizenId(citizenId);
+      setBrainError(null);
+      try {
+        const resp = await fetch('/api/citizen-brain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data?.error || `Gemini Brain error (${resp.status})`);
+        }
+        setCityState((prev) => applyCitizenBrainThought(prev, citizenId, data));
+        engineRef.current?.directCitizenToDestination(citizenId, data.destination, data.activity);
+        audioRef.current?.playBrainPing();
+      } catch (err) {
+        setBrainError(err instanceof Error ? err.message : 'Could not reach Gemini Brain API.');
+      } finally {
+        setBrainLoadingCitizenId((curr) => (curr === citizenId ? null : curr));
+      }
+    },
+    [buildBrainPayload]
+  );
+
+  const handleBrainChat = useCallback(
+    async (citizenId: string, message: string) => {
+      const payload = buildBrainPayload(citizenId, 'chat', message);
+      if (!payload) return;
+      setBrainLoadingCitizenId(citizenId);
+      setBrainError(null);
+      try {
+        const resp = await fetch('/api/citizen-brain', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data?.error || `Gemini Brain error (${resp.status})`);
+        }
+        setCityState((prev) => applyCitizenBrainChat(prev, citizenId, message, data));
+        engineRef.current?.directCitizenToDestination(citizenId, data.destination, data.activity);
+        audioRef.current?.playBrainPing();
+      } catch (err) {
+        setBrainError(err instanceof Error ? err.message : 'Could not reach Gemini Brain API.');
+      } finally {
+        setBrainLoadingCitizenId((curr) => (curr === citizenId ? null : curr));
+      }
+    },
+    [buildBrainPayload]
+  );
+
+  // Autonomous Gemini Brain Pulse (1 living citizen every 18s when toggled ON)
+  useEffect(() => {
+    if (!aiAutoThink || simSpeed === 0) return;
+    const id = window.setInterval(() => {
+      const alive = stateRef.current.citizens.filter((c) => !c.isDead);
+      if (alive.length === 0) return;
+      const chosen = alive[Math.floor(Math.random() * alive.length)];
+      void handleBrainThink(chosen.id);
+    }, 18000);
+    return () => window.clearInterval(id);
+  }, [aiAutoThink, simSpeed, handleBrainThink]);
+
+  const handleToggleSfx = useCallback(() => {
+    setSfxEnabled((prev) => {
+      const next = !prev;
+      audioRef.current?.setSfxEnabled(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleBgm = useCallback(() => {
+    setBgmEnabled((prev) => {
+      const next = !prev;
+      audioRef.current?.setBgmEnabled(next);
+      return next;
+    });
+  }, []);
 
   const handleSpawnCitizen = useCallback(
     (payload: {
       username: string;
       gender: Gender;
-      structureType: StructureType;
+      structureType: Exclude<StructureType, 'mansion'>;
       plotId: number | 'auto' | string;
       jobId: string;
     }): string | null => {
@@ -95,8 +312,8 @@ export default function App() {
       if (!res.ok) return res.error;
       setCityState(res.state);
       setSelection({ kind: 'citizen', id: res.citizen.id });
+      audioRef.current?.playSpawnChime();
       showToast(`Spawned ${res.citizen.username} at ${res.building.name}`);
-      // Fly camera smoothly to the new plot with confetti!
       window.setTimeout(() => {
         engineRef.current?.flyToPlot(res.building.plotId, true);
       }, 60);
@@ -118,6 +335,90 @@ export default function App() {
     [cityState.citizens, showToast]
   );
 
+  const handleKillCitizen = useCallback(
+    (citizenId: string, cause?: DeathCause) => {
+      const res = killCitizen(cityState, citizenId, cause);
+      if (!res) return;
+      setCityState(res.state);
+      setFollowingCitizenId((curr) => (curr === citizenId ? null : curr));
+      audioRef.current?.playAmbulanceSiren();
+      showToast(`RIP ${res.citizenName} (${res.cause}) — 108 Ambulance dispatched!`);
+      engineRef.current?.flyToCitizen(citizenId, false);
+    },
+    [cityState, showToast]
+  );
+
+  const handleReviveCitizen = useCallback(
+    (citizenId: string) => {
+      const target = cityState.citizens.find((c) => c.id === citizenId);
+      setCityState((prev) => reviveCitizen(prev, citizenId));
+      if (target) {
+        audioRef.current?.playSpawnChime();
+        showToast(`${target.username} revived at City General Hospital!`);
+        window.setTimeout(() => engineRef.current?.flyToCitizen(citizenId, true), 60);
+      }
+    },
+    [cityState.citizens, showToast]
+  );
+
+  const handleOpenBankAccount = useCallback(
+    (citizenId: string) => {
+      const target = cityState.citizens.find((c) => c.id === citizenId);
+      setCityState((prev) => openBankAccount(prev, citizenId));
+      audioRef.current?.playCoinClink();
+      if (target) showToast(`Opened Bank Account for ${target.username}`);
+    },
+    [cityState.citizens, showToast]
+  );
+
+  const handleUpdateBankBalance = useCallback(
+    (citizenId: string, delta: number) => {
+      const target = cityState.citizens.find((c) => c.id === citizenId);
+      setCityState((prev) => updateBankBalance(prev, citizenId, delta));
+      audioRef.current?.playCoinClink();
+      if (target) {
+        const verb = delta >= 0 ? `Credited ${formatRupees(delta)}` : `Debited ${formatRupees(-delta)}`;
+        showToast(`${verb} · ${target.username}`);
+      }
+    },
+    [cityState.citizens, showToast]
+  );
+
+  const handleSetIllness = useCallback(
+    (citizenId: string, illness: string) => {
+      const target = cityState.citizens.find((c) => c.id === citizenId);
+      setCityState((prev) => setCitizenIllness(prev, citizenId, illness));
+      if (target) {
+        showToast(
+          illness === 'Healthy'
+            ? `${target.username} healed at Hospital!`
+            : `${target.username} diagnosed: ${illness}`
+        );
+      }
+    },
+    [cityState.citizens, showToast]
+  );
+
+  const handleToggleFollow = useCallback(
+    (citizenId: string) => {
+      setFollowingCitizenId((prev) => {
+        const next = prev === citizenId ? null : citizenId;
+        const target = cityState.citizens.find((c) => c.id === citizenId);
+        if (next && target) {
+          showToast(`Tracking ${target.username} live`);
+        }
+        return next;
+      });
+    },
+    [cityState.citizens, showToast]
+  );
+
+  const handleOpenLandmark = useCallback((landmarkId: LandmarkId) => {
+    setFollowingCitizenId(null);
+    setSelection({ kind: 'landmark', landmarkId });
+    engineRef.current?.flyToLandmark(landmarkId);
+  }, []);
+
   const handlePairMates = useCallback(
     (aId: string, bId: string): string | null => {
       const res = pairCitizensAsMates(cityState, aId, bId);
@@ -125,6 +426,7 @@ export default function App() {
       setCityState(res.state);
       const a = res.state.citizens.find((c) => c.id === aId);
       const b = res.state.citizens.find((c) => c.id === bId);
+      audioRef.current?.playSpawnChime();
       showToast(`Paired ${a?.username ?? ''} ♥ ${b?.username ?? ''}`);
       engineRef.current?.flyToCitizen(aId, true);
       return null;
@@ -144,6 +446,20 @@ export default function App() {
     setCityState((prev) => ({ ...prev, isNight: !prev.isNight }));
   }, []);
 
+  const handleChangeWeather = useCallback(
+    (weather: WeatherMode) => {
+      setCityState((prev) => setCityWeather(prev, weather));
+      const label =
+        weather === 'rain'
+          ? 'Gentle Rain enabled'
+          : weather === 'leaves'
+            ? 'Autumn Leaves enabled'
+            : 'Clear Skies enabled';
+      showToast(label);
+    },
+    [showToast]
+  );
+
   const handleExportJson = useCallback(() => {
     const json = serializeCityState(cityState);
     const blob = new Blob([json], { type: 'application/json' });
@@ -162,6 +478,7 @@ export default function App() {
       if (!res.ok) return res.error;
       setCityState(res.state);
       setSelection(null);
+      setFollowingCitizenId(null);
       showToast(`Restored ${res.state.citizens.length} citizens & ${res.state.buildings.length} buildings`);
       return null;
     },
@@ -172,6 +489,7 @@ export default function App() {
     const starter = createInitialCityState();
     setCityState(starter);
     setSelection(null);
+    setFollowingCitizenId(null);
     engineRef.current?.resetCamera();
     showToast('Reset to starter city');
   }, [showToast]);
@@ -190,11 +508,13 @@ export default function App() {
         className="absolute inset-0 h-full w-full"
       />
 
-      {/* Top Reels Floating Overlay */}
+      {/* Top Reels Floating Overlay + Audio Controls */}
       <ReelsHeader
         stats={stats}
         recordMode={recordMode}
         adminOpen={adminOpen}
+        sfxEnabled={sfxEnabled}
+        bgmEnabled={bgmEnabled}
         onToggleRecordMode={() => {
           setRecordMode((prev) => {
             const next = !prev;
@@ -206,17 +526,50 @@ export default function App() {
           });
         }}
         onToggleAdmin={() => setAdminOpen((prev) => !prev)}
+        onToggleSfx={handleToggleSfx}
+        onToggleBgm={handleToggleBgm}
       />
 
-      {/* Citizen / Building / Plot Floating Inspector */}
+      {/* Live Media House Breaking News Ticker + Active 108 Ambulance Banner */}
+      {!recordMode && (
+        <NewsTicker
+          newsFeed={cityState.newsFeed}
+          ambulance={ambulance}
+          onOpenMediaHouse={() => handleOpenLandmark('media_house')}
+          onTrackAmbulance={() => engineRef.current?.flyToAmbulance()}
+        />
+      )}
+
+      {/* Citizen Player Card (with Gemini Brain) / Landmark / Building / Plot Inspector */}
       {!recordMode && (
         <InspectorCard
           selection={selection}
           state={cityState}
-          onClose={() => setSelection(null)}
+          followingCitizenId={followingCitizenId}
+          liveTelemetry={liveTelemetry}
+          ambulance={ambulance}
+          brainLoadingCitizenId={brainLoadingCitizenId}
+          brainError={brainError}
+          onClose={() => {
+            setSelection(null);
+            setFollowingCitizenId(null);
+            setBrainError(null);
+          }}
           onFlyToCitizen={(id) => engineRef.current?.flyToCitizen(id, true)}
           onFlyToPlot={(pid) => engineRef.current?.flyToPlot(pid, true)}
-          onSelectCitizen={(id) => setSelection({ kind: 'citizen', id })}
+          onTrackAmbulance={() => engineRef.current?.flyToAmbulance()}
+          onSelectCitizen={(id) => {
+            setSelection({ kind: 'citizen', id });
+            setBrainError(null);
+          }}
+          onToggleFollow={handleToggleFollow}
+          onKillCitizen={handleKillCitizen}
+          onReviveCitizen={handleReviveCitizen}
+          onOpenBankAccount={handleOpenBankAccount}
+          onUpdateBankBalance={handleUpdateBankBalance}
+          onSetIllness={handleSetIllness}
+          onBrainThink={handleBrainThink}
+          onBrainChat={handleBrainChat}
           onQuickChangeJob={(id) => {
             setPreselectedCitizenForWork(id);
             setAdminTab('work');
@@ -235,7 +588,7 @@ export default function App() {
         />
       )}
 
-      {/* Collapsible Developer Admin Dashboard */}
+      {/* Collapsible Developer Admin Dashboard (Add, Find, Jobs, Mates, World, Goals, Data) */}
       {!recordMode && (
         <AdminDrawer
           open={adminOpen}
@@ -244,6 +597,9 @@ export default function App() {
           onClose={() => setAdminOpen(false)}
           state={cityState}
           simSpeed={simSpeed}
+          sfxEnabled={sfxEnabled}
+          bgmEnabled={bgmEnabled}
+          aiAutoThink={aiAutoThink}
           preselectedPlot={preselectedPlot}
           preselectedCitizenForWork={preselectedCitizenForWork}
           onClearPreselections={handleClearPreselections}
@@ -252,10 +608,48 @@ export default function App() {
           onPairMates={handlePairMates}
           onUnpairCitizen={handleUnpairCitizen}
           onToggleNight={handleToggleNight}
+          onToggleSfx={handleToggleSfx}
+          onToggleBgm={handleToggleBgm}
+          onToggleAiAutoThink={() =>
+            setAiAutoThink((prev) => {
+              const next = !prev;
+              showToast(next ? 'Autonomous Gemini Brains: LIVE' : 'Gemini Brains set to Manual');
+              return next;
+            })
+          }
+          onChangeWeather={handleChangeWeather}
           onChangeSimSpeed={setSimSpeed}
           onFlyToCitizen={(id) => engineRef.current?.flyToCitizen(id, true)}
+          onInspectCitizen={(id) => {
+            setSelection({ kind: 'citizen', id });
+            setBrainError(null);
+          }}
+          onFollowCitizen={(id) => {
+            setFollowingCitizenId(id);
+            showToast('Tracking citizen live');
+          }}
           onFlyToPlot={(pid) => engineRef.current?.flyToPlot(pid, true)}
-          onResetCamera={() => engineRef.current?.resetCamera()}
+          onOpenLandmark={handleOpenLandmark}
+          onDistributeBonus={() => {
+            setCityState((prev) => distributeCityBonus(prev, 50000));
+            audioRef.current?.playCoinClink();
+            showToast('Distributed ₹50,000 bonus to all account holders!');
+          }}
+          onRunHealthCamp={() => {
+            setCityState((prev) => runMassHealthCamp(prev));
+            audioRef.current?.playSpawnChime();
+            showToast('Swasth Nagar Medical Camp healed sick citizens!');
+          }}
+          onCelebrateFestival={() => {
+            setCityState((prev) => celebrateCityFestival(prev));
+            engineRef.current?.launchFestivalConfetti();
+            audioRef.current?.playAchievementFanfare();
+            showToast('Grand City Utsav Festival launched!');
+          }}
+          onResetCamera={() => {
+            setFollowingCitizenId(null);
+            engineRef.current?.resetCamera();
+          }}
           onExportJson={handleExportJson}
           onImportJson={handleImportJson}
           onResetDemoCity={handleResetDemoCity}
@@ -266,7 +660,7 @@ export default function App() {
       {!recordMode && toast && (
         <div
           role="status"
-          className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/95 px-4 py-2 text-xs font-semibold text-amber-300 shadow-xl whitespace-nowrap"
+          className="pointer-events-none fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg border border-slate-700 bg-slate-950/95 px-4 py-2 text-xs font-semibold text-amber-300 shadow-xl whitespace-nowrap max-w-[calc(100vw-2rem)] truncate"
         >
           {toast}
         </div>

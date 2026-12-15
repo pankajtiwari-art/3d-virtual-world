@@ -1,21 +1,29 @@
 import React from 'react';
-import { SlidersHorizontal, Video, VideoOff } from 'lucide-react';
+import { Music, SlidersHorizontal, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { CityStats } from '../game/types';
 
 interface ReelsHeaderProps {
   stats: CityStats;
   recordMode: boolean;
   adminOpen: boolean;
+  sfxEnabled: boolean;
+  bgmEnabled: boolean;
   onToggleRecordMode: () => void;
   onToggleAdmin: () => void;
+  onToggleSfx: () => void;
+  onToggleBgm: () => void;
 }
 
 export const ReelsHeader: React.FC<ReelsHeaderProps> = ({
   stats,
   recordMode,
   adminOpen,
+  sfxEnabled,
+  bgmEnabled,
   onToggleRecordMode,
   onToggleAdmin,
+  onToggleSfx,
+  onToggleBgm,
 }) => {
   return (
     <>
@@ -78,14 +86,50 @@ export const ReelsHeader: React.FC<ReelsHeaderProps> = ({
       </header>
 
       {/* Corner Utility Controls: Top-Right on Desktop, Bottom-Right on Mobile (zero clipping!) */}
-      <div className="pointer-events-auto fixed bottom-4 right-3 sm:top-4 sm:bottom-auto sm:right-5 z-30 flex items-center gap-2">
+      <div className="pointer-events-auto fixed bottom-4 right-3 sm:top-4 sm:bottom-auto sm:right-5 z-30 flex items-center gap-1.5 sm:gap-2">
+        {!recordMode && (
+          <>
+            <button
+              type="button"
+              onClick={onToggleSfx}
+              aria-pressed={sfxEnabled}
+              aria-label={sfxEnabled ? 'Mute Ambient SFX' : 'Enable Ambient SFX'}
+              title={sfxEnabled ? 'Mute city traffic & train SFX' : 'Enable procedural city SFX'}
+              data-testid="btn-toggle-sfx"
+              className={`flex items-center justify-center rounded-lg border p-2 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-lg ${
+                sfxEnabled
+                  ? 'border-emerald-400 bg-emerald-600 text-white'
+                  : 'border-slate-700 bg-slate-950/90 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {sfxEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleBgm}
+              aria-pressed={bgmEnabled}
+              aria-label={bgmEnabled ? 'Stop Background Music' : 'Play Background Music'}
+              title={bgmEnabled ? 'Mute procedural city music' : 'Play gentle city background music'}
+              data-testid="btn-toggle-bgm"
+              className={`flex items-center justify-center rounded-lg border p-2 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-lg ${
+                bgmEnabled
+                  ? 'border-violet-400 bg-violet-600 text-white'
+                  : 'border-slate-700 bg-slate-950/90 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Music className="w-4 h-4" />
+            </button>
+          </>
+        )}
+
         <button
           type="button"
           onClick={onToggleRecordMode}
           aria-pressed={recordMode}
           aria-label={recordMode ? 'Exit Record Mode' : 'Record Mode'}
           title={recordMode ? 'Exit Record Mode' : 'Hide UI for Reels screen recording'}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+          className={`flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
             recordMode
               ? 'border border-white/15 bg-slate-950/35 text-slate-200 opacity-35 hover:opacity-100'
               : 'border border-slate-700 bg-slate-950/90 text-slate-100 hover:bg-slate-800 shadow-lg'
@@ -96,7 +140,7 @@ export const ReelsHeader: React.FC<ReelsHeaderProps> = ({
           ) : (
             <Video className="w-4 h-4 text-rose-400 shrink-0" />
           )}
-          <span className={recordMode ? 'hidden' : 'inline'}>
+          <span className={recordMode ? 'hidden' : 'hidden sm:inline'}>
             {recordMode ? 'Exit' : 'Record Mode'}
           </span>
         </button>

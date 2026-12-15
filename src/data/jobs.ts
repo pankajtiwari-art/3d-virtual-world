@@ -1,9 +1,53 @@
 import { JobCategory, JobDefinition, HatStyle, PropStyle } from '../game/types';
 
-type JobSeed = [string, string, JobCategory, string, string, HatStyle, PropStyle];
+type JobSeed = [string, string, JobCategory, string, string, HatStyle, PropStyle, boolean?];
 
 const JOB_SEEDS: JobSeed[] = [
-  // 1. Small Business & Street Vendors (24)
+  // 1. Police & Law Force (Full Indian Police Hierarchy — 10 roles)
+  ['constable', 'Police Constable', 'Police & Law Force', '#b45309', '#78350f', 'police', 'police-booth'],
+  ['head_constable', 'Head Constable', 'Police & Law Force', '#a16207', '#facc15', 'police', 'police-booth'],
+  ['asi_police', 'Assistant Sub-Inspector (ASI)', 'Police & Law Force', '#92400e', '#fde047', 'police', 'police-booth'],
+  ['si_police', 'Sub-Inspector (SI)', 'Police & Law Force', '#854d0e', '#fbbf24', 'police', 'police-booth'],
+  ['inspector_sho', 'Police Inspector (SHO)', 'Police & Law Force', '#78350f', '#f59e0b', 'police', 'police-booth'],
+  ['dsp_police', 'Deputy Superintendent (DSP)', 'Police & Law Force', '#713f12', '#facc15', 'police', 'police-booth'],
+  ['sp_police', 'Superintendent of Police (SP)', 'Police & Law Force', '#451a03', '#fbbf24', 'police', 'police-booth'],
+  ['commissioner', 'Commissioner of Police', 'Police & Law Force', '#1e293b', '#facc15', 'police', 'police-booth'],
+  ['traffic_cop', 'Traffic Police Officer', 'Police & Law Force', '#f8fafc', '#1e293b', 'police', 'police-booth'],
+  ['detective', 'Crime Branch Detective', 'Police & Law Force', '#334155', '#38bdf8', 'cap', 'police-booth'],
+
+  // 2. Underworld & Evil Roles (12 roles)
+  ['bank_robber', 'Bank Robber', 'Underworld & Evil Roles', '#18181b', '#ef4444', 'bandana', 'loot-stash', true],
+  ['thief', 'Pickpocket & Street Thief', 'Underworld & Evil Roles', '#27272a', '#a1a1aa', 'beanie', 'loot-stash', true],
+  ['kidnapper', 'Notorious Kidnapper', 'Underworld & Evil Roles', '#1f2937', '#dc2626', 'bandana', 'loot-stash', true],
+  ['gangster', 'Underworld Gangster (Don)', 'Underworld & Evil Roles', '#09090b', '#f59e0b', 'cap', 'loot-stash', true],
+  ['smuggler', 'Contraband Smuggler', 'Underworld & Evil Roles', '#292524', '#f97316', 'bandana', 'loot-stash', true],
+  ['cyber_hacker', 'Black-Hat Cyber Hacker', 'Underworld & Evil Roles', '#0f172a', '#22c55e', 'beanie', 'kiosk-desk', true],
+  ['con_artist', 'Con Artist (Thug)', 'Underworld & Evil Roles', '#3f3f46', '#a855f7', 'cap', 'loot-stash', true],
+  ['extortionist', 'Local Extortionist (Gunda)', 'Underworld & Evil Roles', '#450a0a', '#f87171', 'bandana', 'loot-stash', true],
+  ['getaway_driver', 'Heist Getaway Driver', 'Underworld & Evil Roles', '#1e1b4b', '#ef4444', 'cap', 'loot-stash', true],
+  ['chain_snatcher', 'Bike Chain Snatcher', 'Underworld & Evil Roles', '#1c1917', '#eab308', 'bandana', 'loot-stash', true],
+  ['jewel_burglar', 'Midnight Jewel Burglar', 'Underworld & Evil Roles', '#171717', '#38bdf8', 'beanie', 'loot-stash', true],
+  ['black_marketer', 'Black Market Dealer', 'Underworld & Evil Roles', '#312e81', '#f43f5e', 'bandana', 'loot-stash', true],
+
+  // 3. Emergency & Civic (Hospital Doctors, Nurses & Civic — 16 roles)
+  ['doctor', 'City Doctor (MBBS)', 'Emergency & Civic', '#f8fafc', '#0ea5e9', 'doctor', 'clinic-tent'],
+  ['chief_surgeon', 'Chief Hospital Surgeon', 'Emergency & Civic', '#ecfeff', '#0284c7', 'doctor', 'clinic-tent'],
+  ['cardiologist', 'Heart Specialist (Cardiologist)', 'Emergency & Civic', '#f8fafc', '#ef4444', 'doctor', 'clinic-tent'],
+  ['nurse', 'Hospital Nurse', 'Emergency & Civic', '#0284c7', '#f8fafc', 'doctor', 'clinic-tent'],
+  ['head_nurse', 'Senior Ward Nurse', 'Emergency & Civic', '#0369a1', '#e0f2fe', 'doctor', 'clinic-tent'],
+  ['ambulance_driver', 'Ambulance Paramedic Driver', 'Emergency & Civic', '#ef4444', '#f8fafc', 'cap', 'clinic-tent'],
+  ['firefighter', 'Firefighter', 'Emergency & Civic', '#dc2626', '#facc15', 'hardhat', 'police-booth'],
+  ['postman', 'Postman (Dakwala)', 'Emergency & Civic', '#92400e', '#dc2626', 'cap', 'kiosk-desk'],
+  ['sanitation', 'City Sanitation Worker', 'Emergency & Civic', '#f97316', '#facc15', 'cap', 'workshop-bench'],
+  ['pharmacist', 'Medical Store Pharmacist', 'Emergency & Civic', '#10b981', '#f8fafc', 'doctor', 'clinic-tent'],
+  ['dentist', 'Dental Surgeon', 'Emergency & Civic', '#06b6d4', '#f8fafc', 'doctor', 'clinic-tent'],
+  ['veterinarian', 'Animal Vet Doctor', 'Emergency & Civic', '#059669', '#a7f3d0', 'doctor', 'clinic-tent'],
+  ['municipality_inspector', 'Civic Municipality Inspector', 'Emergency & Civic', '#334155', '#38bdf8', 'cap', 'police-booth'],
+  ['librarian', 'Public Librarian', 'Emergency & Civic', '#6d28d9', '#ddd6fe', 'none', 'kiosk-desk'],
+  ['judge', 'City Magistrate & Judge', 'Emergency & Civic', '#0f172a', '#f8fafc', 'none', 'kiosk-desk'],
+  ['lawyer', 'Advocate & Lawyer', 'Emergency & Civic', '#1e293b', '#e2e8f0', 'none', 'kiosk-desk'],
+
+  // 4. Small Business & Street Vendors (24 roles)
   ['chaiwala', 'Tea Stall Owner (Chaiwala)', 'Small Business & Street Vendors', '#c2410c', '#fbbf24', 'cap', 'tea-stall'],
   ['dhobi', 'Iron / Press Wala (Dhobi)', 'Small Business & Street Vendors', '#0369a1', '#e0f2fe', 'none', 'iron-cart'],
   ['kirana', 'Kirana Store Owner', 'Small Business & Street Vendors', '#15803d', '#fde047', 'none', 'kirana-stall'],
@@ -29,25 +73,7 @@ const JOB_SEEDS: JobSeed[] = [
   ['icecream_cart', 'Kulfi & Ice Cream Cart', 'Small Business & Street Vendors', '#ec4899', '#fef08a', 'cap', 'food-cart'],
   ['balloon_seller', 'Balloon & Toy Vendor', 'Small Business & Street Vendors', '#7c3aed', '#38bdf8', 'cap', 'flower-stall'],
 
-  // 2. Emergency & Civic (16)
-  ['police', 'Police Officer', 'Emergency & Civic', '#b45309', '#78350f', 'police', 'police-booth'],
-  ['traffic_cop', 'Traffic Police Officer', 'Emergency & Civic', '#f8fafc', '#1e293b', 'police', 'police-booth'],
-  ['firefighter', 'Firefighter', 'Emergency & Civic', '#dc2626', '#facc15', 'hardhat', 'police-booth'],
-  ['doctor', 'City Doctor', 'Emergency & Civic', '#f8fafc', '#0ea5e9', 'doctor', 'clinic-tent'],
-  ['nurse', 'Hospital Nurse', 'Emergency & Civic', '#0284c7', '#f8fafc', 'doctor', 'clinic-tent'],
-  ['ambulance_driver', 'Ambulance Paramedic Driver', 'Emergency & Civic', '#ef4444', '#f8fafc', 'cap', 'clinic-tent'],
-  ['postman', 'Postman (Dakwala)', 'Emergency & Civic', '#92400e', '#dc2626', 'cap', 'kiosk-desk'],
-  ['sanitation', 'City Sanitation Worker', 'Emergency & Civic', '#f97316', '#facc15', 'cap', 'workshop-bench'],
-  ['pharmacist', 'Medical Store Pharmacist', 'Emergency & Civic', '#10b981', '#f8fafc', 'doctor', 'clinic-tent'],
-  ['dentist', 'Dental Surgeon', 'Emergency & Civic', '#06b6d4', '#f8fafc', 'doctor', 'clinic-tent'],
-  ['veterinarian', 'Animal Vet Doctor', 'Emergency & Civic', '#059669', '#a7f3d0', 'doctor', 'clinic-tent'],
-  ['municipality_inspector', 'Civic Municipality Inspector', 'Emergency & Civic', '#334155', '#38bdf8', 'cap', 'police-booth'],
-  ['librarian', 'Public Librarian', 'Emergency & Civic', '#6d28d9', '#ddd6fe', 'none', 'kiosk-desk'],
-  ['judge', 'City Magistrate & Judge', 'Emergency & Civic', '#0f172a', '#f8fafc', 'none', 'kiosk-desk'],
-  ['lawyer', 'Advocate & Lawyer', 'Emergency & Civic', '#1e293b', '#e2e8f0', 'none', 'kiosk-desk'],
-  ['disaster_rescuer', 'NDRF Rescue Responder', 'Emergency & Civic', '#ea580c', '#1e293b', 'hardhat', 'police-booth'],
-
-  // 3. Agriculture & Labor (16)
+  // 5. Agriculture & Labor (16 roles)
   ['farmer', 'Farmer (Kisan)', 'Agriculture & Labor', '#65a30d', '#facc15', 'farmer', 'farm-patch'],
   ['gardener', 'Park Gardener (Mali)', 'Agriculture & Labor', '#15803d', '#86efac', 'farmer', 'farm-patch'],
   ['dairy_farmer', 'Dairy Farmer (Dudhwala)', 'Agriculture & Labor', '#f1f5f9', '#0284c7', 'turban', 'farm-patch'],
@@ -65,7 +91,10 @@ const JOB_SEEDS: JobSeed[] = [
   ['crane_operator', 'Tower Crane Operator', 'Agriculture & Labor', '#d97706', '#1e293b', 'hardhat', 'workshop-bench'],
   ['blacksmith', 'Iron Blacksmith (Lohar)', 'Agriculture & Labor', '#292524', '#ef4444', 'none', 'workshop-bench'],
 
-  // 4. Transport & Commercial (20)
+  // 6. Transport & Commercial (20 roles)
+  ['city_founder', 'City Founder & Tycoon', 'Transport & Commercial', '#0f172a', '#fbbf24', 'crown', 'kiosk-desk'],
+  ['bank_manager', 'City Bank Manager', 'Transport & Commercial', '#1e3a8a', '#fbbf24', 'none', 'kiosk-desk'],
+  ['bank_clerk', 'Bank Officer & Clerk', 'Transport & Commercial', '#1e40af', '#f8fafc', 'none', 'kiosk-desk'],
   ['train_driver', 'Loco Pilot (Train Driver)', 'Transport & Commercial', '#1d4ed8', '#facc15', 'police', 'kiosk-desk'],
   ['bus_driver', 'City Bus Driver', 'Transport & Commercial', '#b45309', '#fde68a', 'cap', 'kiosk-desk'],
   ['taxi_driver', 'City Taxi Driver', 'Transport & Commercial', '#0f172a', '#facc15', 'cap', 'kiosk-desk'],
@@ -73,8 +102,7 @@ const JOB_SEEDS: JobSeed[] = [
   ['delivery_rider', 'Express Delivery Rider', 'Transport & Commercial', '#dc2626', '#f8fafc', 'hardhat', 'food-cart'],
   ['mall_manager', 'Shopping Mall Manager', 'Transport & Commercial', '#312e81', '#e0e7ff', 'none', 'kiosk-desk'],
   ['cashier', 'Supermarket Cashier', 'Transport & Commercial', '#0d9488', '#f8fafc', 'cap', 'kirana-stall'],
-  ['security_guard', 'Building Security Guard', 'Transport & Commercial', '#1e3a8a', '#93c5fd', 'police', 'police-booth'],
-  ['bank_clerk', 'Bank Officer & Clerk', 'Transport & Commercial', '#1e40af', '#f8fafc', 'none', 'kiosk-desk'],
+  ['security_guard', 'Bank Security Guard', 'Transport & Commercial', '#1e3a8a', '#93c5fd', 'police', 'police-booth'],
   ['teacher', 'School Teacher', 'Transport & Commercial', '#7c2d12', '#fef3c7', 'none', 'kiosk-desk'],
   ['professor', 'University Professor', 'Transport & Commercial', '#4c1d95', '#e9d5ff', 'none', 'kiosk-desk'],
   ['real_estate', 'Property & Estate Agent', 'Transport & Commercial', '#0f766e', '#fbbf24', 'none', 'kiosk-desk'],
@@ -83,11 +111,9 @@ const JOB_SEEDS: JobSeed[] = [
   ['ticket_collector', 'Train Ticket Collector (TTE)', 'Transport & Commercial', '#0f172a', '#facc15', 'police', 'kiosk-desk'],
   ['truck_driver', 'Highway Freight Driver', 'Transport & Commercial', '#b45309', '#f97316', 'turban', 'workshop-bench'],
   ['pilot', 'Commercial Airline Pilot', 'Transport & Commercial', '#0f172a', '#fbbf24', 'police', 'kiosk-desk'],
-  ['travel_agent', 'Tour & Travel Planner', 'Transport & Commercial', '#0284c7', '#fbbf24', 'cap', 'kiosk-desk'],
-  ['warehouse_mgr', 'Logistics Warehouse Lead', 'Transport & Commercial', '#ca8a04', '#1e293b', 'hardhat', 'workshop-bench'],
   ['mayor', 'City Mayor & Civic Leader', 'Transport & Commercial', '#1e1b4b', '#fbbf24', 'crown', 'kiosk-desk'],
 
-  // 5. Food & Hospitality (14)
+  // 7. Food & Hospitality (14 roles)
   ['chef', 'Executive Chef', 'Food & Hospitality', '#f8fafc', '#dc2626', 'chef', 'food-cart'],
   ['barista', 'Specialty Coffee Barista', 'Food & Hospitality', '#451a03', '#f59e0b', 'cap', 'tea-stall'],
   ['dhaba_owner', 'Highway Dhaba Owner', 'Food & Hospitality', '#b91c1c', '#facc15', 'turban', 'food-cart'],
@@ -103,10 +129,12 @@ const JOB_SEEDS: JobSeed[] = [
   ['tea_taster', 'Assam Tea Sommelier', 'Food & Hospitality', '#065f46', '#fde047', 'none', 'tea-stall'],
   ['caterer', 'Wedding Event Caterer', 'Food & Hospitality', '#7e22ce', '#fbbf24', 'chef', 'bakery-stand'],
 
-  // 6. Tech, Media & Arts (18)
+  // 8. Tech, Media & Arts (18 roles)
+  ['news_anchor', 'Live TV News Anchor', 'Tech, Media & Arts', '#b91c1c', '#facc15', 'none', 'kiosk-desk'],
+  ['journalist', 'Field Crime Reporter', 'Tech, Media & Arts', '#dc2626', '#f8fafc', 'none', 'kiosk-desk'],
+  ['cameraman', 'Broadcast TV Cameraman', 'Tech, Media & Arts', '#1e293b', '#38bdf8', 'cap', 'kiosk-desk'],
   ['software_dev', 'Software Developer', 'Tech, Media & Arts', '#2563eb', '#38bdf8', 'beanie', 'kiosk-desk'],
   ['game_dev', '3D Game Developer', 'Tech, Media & Arts', '#7c3aed', '#22d3ee', 'beanie', 'kiosk-desk'],
-  ['journalist', 'News Journalist & Reporter', 'Tech, Media & Arts', '#dc2626', '#f8fafc', 'none', 'kiosk-desk'],
   ['athlete', 'Pro Cricket Athlete', 'Tech, Media & Arts', '#1d4ed8', '#f97316', 'cap', 'music-busker'],
   ['musician', 'Street & Stage Musician', 'Tech, Media & Arts', '#9333ea', '#f472b6', 'beanie', 'music-busker'],
   ['vlogger', 'Reels & Content Creator', 'Tech, Media & Arts', '#e11d48', '#fbbf24', 'cap', 'music-busker'],
@@ -119,13 +147,37 @@ const JOB_SEEDS: JobSeed[] = [
   ['scientist', 'Research Scientist', 'Tech, Media & Arts', '#f8fafc', '#10b981', 'doctor', 'clinic-tent'],
   ['yoga_instructor', 'Yoga & Wellness Coach', 'Tech, Media & Arts', '#f97316', '#fef3c7', 'none', 'farm-patch'],
   ['fitness_trainer', 'Gym Fitness Trainer', 'Tech, Media & Arts', '#0f172a', '#22c55e', 'cap', 'music-busker'],
-  ['graphic_designer', 'Brand & UI Designer', 'Tech, Media & Arts', '#6366f1', '#f472b6', 'beanie', 'kiosk-desk'],
   ['astrologer', 'Vedic Astrologer & Palm Reader', 'Tech, Media & Arts', '#ea580c', '#fde047', 'turban', 'kiosk-desk'],
-  ['chess_master', 'Grandmaster Chess Coach', 'Tech, Media & Arts', '#1e293b', '#f8fafc', 'none', 'kiosk-desk'],
+  // 25 Major Expansion Roles (Emergency, Sacred Ghat, Futuristic Tech & Desi Classics)
+  ['paramedic', 'Emergency Ambulance Paramedic', 'Emergency & Civic', '#f8fafc', '#dc2626', 'doctor', 'clinic-tent'],
+  ['purohit_ghat', 'Shanti Dham Priest (Purohit)', 'Emergency & Civic', '#ea580c', '#fde047', 'turban', 'flower-stall'],
+  ['hearse_driver', 'Moksha Ambulance Hearse Driver', 'Emergency & Civic', '#e2e8f0', '#ef4444', 'cap', 'clinic-tent'],
+  ['ai_robotics', 'AI & Robotics Engineer', 'Tech, Media & Arts', '#1e293b', '#38bdf8', 'none', 'kiosk-desk'],
+  ['drone_pilot', 'Autonomous Drone Delivery Pilot', 'Transport & Commercial', '#0284c7', '#fbbf24', 'cap', 'kiosk-desk'],
+  ['metro_engineer', 'Metro Rail Chief Engineer', 'Transport & Commercial', '#1d4ed8', '#e2e8f0', 'hardhat', 'workshop-bench'],
+  ['ev_charging_tech', 'EV Fast-Charging Grid Engineer', 'Agriculture & Labor', '#ca8a04', '#38bdf8', 'hardhat', 'workshop-bench'],
+  ['ayurvedic_vaidya', 'Ayurvedic Vaidya & Herbalist', 'Emergency & Civic', '#15803d', '#fde047', 'turban', 'clinic-tent'],
+  ['pani_puri_king', 'Pani Puri & Golgappa King', 'Food & Hospitality', '#f97316', '#facc15', 'chef', 'food-cart'],
+  ['lassi_wala', 'Kulhad Lassi & Rabri Wala', 'Food & Hospitality', '#d97706', '#fef3c7', 'turban', 'tea-stall'],
+  ['kulfi_vendor', 'Matka Kulfi Cart Vendor', 'Food & Hospitality', '#be185d', '#fde68a', 'cap', 'food-cart'],
+  ['patang_wala', 'Kite Maker (Patangwala)', 'Small Business & Street Vendors', '#7c3aed', '#facc15', 'none', 'kirana-stall'],
+  ['kumhar_potter', 'Clay Potter (Kumhar)', 'Small Business & Street Vendors', '#92400e', '#fcd34d', 'turban', 'workshop-bench'],
+  ['sunar_goldsmith', 'Master Goldsmith (Sunar)', 'Small Business & Street Vendors', '#a16207', '#fef08a', 'none', 'kiosk-desk'],
+  ['rickshaw_mechanic', 'Auto-Rickshaw Master Mechanic', 'Agriculture & Labor', '#334155', '#facc15', 'cap', 'workshop-bench'],
+  ['tabla_maestro', 'Classical Tabla & Sitar Maestro', 'Tech, Media & Arts', '#9a3412', '#fbbf24', 'turban', 'music-busker'],
+  ['kathak_artist', 'Kathak Stage Performer', 'Tech, Media & Arts', '#be123c', '#fde047', 'crown', 'music-busker'],
+  ['cloud_architect', 'Cloud Systems Architect', 'Tech, Media & Arts', '#0f172a', '#22d3ee', 'none', 'kiosk-desk'],
+  ['podcast_host', 'City Live Podcast Host', 'Tech, Media & Arts', '#4338ca', '#fb7185', 'beanie', 'music-busker'],
+  ['traffic_tech', 'Smart Traffic Signal Engineer', 'Emergency & Civic', '#0369a1', '#22c55e', 'hardhat', 'police-booth'],
+  ['cyber_detective', 'Cyber Crime Inspector', 'Police & Law Force', '#1e3a8a', '#38bdf8', 'police', 'police-booth'],
+  ['undercover_agent', 'Special Task Force Agent', 'Police & Law Force', '#1f2937', '#f59e0b', 'cap', 'police-booth'],
+  ['ransom_hacker', 'Darkweb Ransomware Hacker', 'Underworld & Evil Roles', '#09090b', '#22c55e', 'beanie', 'loot-stash', true],
+  ['smuggler_kingpin', 'Riverside Smuggler Kingpin', 'Underworld & Evil Roles', '#450a0a', '#f59e0b', 'bandana', 'loot-stash', true],
+  ['jewel_mastermind', 'Diamond Vault Mastermind', 'Underworld & Evil Roles', '#18181b', '#f43f5e', 'bandana', 'loot-stash', true],
 ];
 
 export const JOBS: JobDefinition[] = JOB_SEEDS.map(
-  ([id, title, category, outfitColor, accentColor, hat, prop]) => ({
+  ([id, title, category, outfitColor, accentColor, hat, prop, isEvil]) => ({
     id,
     title,
     category,
@@ -133,6 +185,7 @@ export const JOBS: JobDefinition[] = JOB_SEEDS.map(
     accentColor,
     hat,
     prop,
+    isEvil: Boolean(isEvil),
   })
 );
 
@@ -141,8 +194,10 @@ export const JOB_MAP: Record<string, JobDefinition> = Object.fromEntries(
 );
 
 export const JOB_CATEGORIES: JobCategory[] = [
-  'Small Business & Street Vendors',
+  'Police & Law Force',
+  'Underworld & Evil Roles',
   'Emergency & Civic',
+  'Small Business & Street Vendors',
   'Agriculture & Labor',
   'Transport & Commercial',
   'Food & Hospitality',

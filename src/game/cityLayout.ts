@@ -1,33 +1,104 @@
-import { PlotDefinition } from './types';
-
-/**
- * Isometric City Coordinate System:
- * - World spans roughly X: [-70, 70], Z: [-70, 70]
- * - Main Road Grid (asphalt width 7.2, lane offset ±1.75):
- *   - Vertical Avenues at X = -28, X = 0, X = 28
- *   - Horizontal Boulevards at Z = -28, Z = 0, Z = 28
- * - 4 City Quadrants between roads:
- *   - NW: X in [-24, -4], Z in [-24, -4] (Residential & Market Plots)
- *   - NE: X in [4, 24], Z in [-24, -4] (Central Park + Riverside Plots)
- *   - SW: X in [-24, -4], Z in [4, 24] (Market & Commercial Plots)
- *   - SE: X in [4, 24], Z in [4, 24] (High-Rise & Waterfront Plots)
- * - Outer Ring Blocks outside ±28 roads hold additional plots, trees, river channel, and
- *   an elevated perimeter Railway Loop at radius ~46 (rounded square path).
- */
+import { LandmarkId, PlotDefinition } from './types';
 
 export const ROAD_COORDS = [-28, 0, 28] as const;
 export const ROAD_WIDTH = 7.2;
 export const SIDEWALK_WIDTH = 1.6;
 export const LANE_OFFSET = 1.7;
 
+export interface LandmarkLocation {
+  id: LandmarkId;
+  name: string;
+  subtitle: string;
+  x: number;
+  z: number;
+  facingAngle: number;
+  visitX: number;
+  visitZ: number;
+}
+
+/**
+ * 5 Iconic Civic & VIP Landmarks strategically integrated around the city blocks:
+ * - City Police Station (NW outer civic edge)
+ * - City Hospital (NE civic plaza beside park)
+ * - City Bank (SW commercial hub)
+ * - Live Media House (SE broadcast center)
+ * - Tiwari Mansion (Grand Estate at the far South-End VIP plot for @pankaj_tiwari.0!)
+ */
+export const CITY_LANDMARKS: LandmarkLocation[] = [
+  {
+    id: 'police_station',
+    name: 'City Police Station',
+    subtitle: 'Constable to Commissioner HQ',
+    x: -18,
+    z: -36.5,
+    facingAngle: 0,
+    visitX: -18,
+    visitZ: -32.2,
+  },
+  {
+    id: 'hospital',
+    name: 'City General Hospital',
+    subtitle: '24/7 Emergency, Doctors & Nurses',
+    x: 12,
+    z: -36.5,
+    facingAngle: 0,
+    visitX: 12,
+    visitZ: -32.2,
+  },
+  {
+    id: 'bank',
+    name: 'Live City Central Bank',
+    subtitle: 'Citizen Accounts & Vault Ledger',
+    x: -36.5,
+    z: -10,
+    facingAngle: Math.PI / 2,
+    visitX: -32.2,
+    visitZ: -10,
+  },
+  {
+    id: 'media_house',
+    name: 'LCB 24×7 Media House',
+    subtitle: 'Live City Broadcast Studio',
+    x: -36.5,
+    z: 14,
+    facingAngle: Math.PI / 2,
+    visitX: -32.2,
+    visitZ: 14,
+  },
+  {
+    id: 'mansion',
+    name: 'Tiwari Grand Mansion',
+    subtitle: 'VIP Estate of Pankaj Tiwari (@pankaj_tiwari.0)',
+    x: 11,
+    z: 37.5,
+    facingAngle: Math.PI,
+    visitX: 11,
+    visitZ: 32.2,
+  },
+  {
+    id: 'cremation_ground',
+    name: 'Shanti Dham Moksha Ghat',
+    subtitle: 'Sacred Riverside Cremation Ground & Memorial',
+    x: 38.5,
+    z: 20,
+    facingAngle: -Math.PI / 2,
+    visitX: 33.2,
+    visitZ: 20,
+  },
+];
+
+export const LANDMARK_MAP: Record<LandmarkId, LandmarkLocation> = Object.fromEntries(
+  CITY_LANDMARKS.map((l) => [l.id, l])
+) as Record<LandmarkId, LandmarkLocation>;
+
 export const CITY_PLOTS: PlotDefinition[] = [
-  // NW Block (Plots 1 - 6)
+  // NW Block (Plots 1 - 4)
   { id: 1, label: 'Plot #1', x: -19, z: -19, facingAngle: Math.PI, workX: -19, workZ: -23.5, zone: 'Residential' },
   { id: 2, label: 'Plot #2', x: -9, z: -19, facingAngle: Math.PI, workX: -9, workZ: -23.5, zone: 'Residential' },
   { id: 3, label: 'Plot #3', x: -19, z: -9, facingAngle: 0, workX: -19, workZ: -4.5, zone: 'Market' },
   { id: 4, label: 'Plot #4', x: -9, z: -9, facingAngle: 0, workX: -9, workZ: -4.5, zone: 'Central' },
 
-  // NE Block (Plots 5 - 8; center-east has Central Park)
+  // NE Block (Plots 5 - 7; East side has Central Park)
   { id: 5, label: 'Plot #5', x: 9, z: -19, facingAngle: Math.PI, workX: 9, workZ: -23.5, zone: 'Central' },
   { id: 6, label: 'Plot #6', x: 19, z: -19, facingAngle: Math.PI, workX: 19, workZ: -23.5, zone: 'Riverside' },
   { id: 7, label: 'Plot #7', x: 9, z: -9, facingAngle: 0, workX: 9, workZ: -4.5, zone: 'Central' },
@@ -44,33 +115,37 @@ export const CITY_PLOTS: PlotDefinition[] = [
   { id: 14, label: 'Plot #14', x: 9, z: 19, facingAngle: 0, workX: 9, workZ: 23.5, zone: 'Central' },
   { id: 15, label: 'Plot #15', x: 19, z: 19, facingAngle: 0, workX: 19, workZ: 23.5, zone: 'Riverside' },
 
-  // Outer North Strip (Plots 16 - 18)
-  { id: 16, label: 'Plot #16', x: -18, z: -36.5, facingAngle: 0, workX: -18, workZ: -32.2, zone: 'Residential' },
-  { id: 17, label: 'Plot #17', x: -7, z: -36.5, facingAngle: 0, workX: -7, workZ: -32.2, zone: 'Market' },
-  { id: 18, label: 'Plot #18', x: 12, z: -36.5, facingAngle: 0, workX: 12, workZ: -32.2, zone: 'Riverside' },
-
-  // Outer South Strip (Plots 19 - 21)
-  { id: 19, label: 'Plot #19', x: -18, z: 36.5, facingAngle: Math.PI, workX: -18, workZ: 32.2, zone: 'Residential' },
-  { id: 20, label: 'Plot #20', x: -7, z: 36.5, facingAngle: Math.PI, workX: -7, workZ: 32.2, zone: 'Market' },
-  { id: 21, label: 'Plot #21', x: 12, z: 36.5, facingAngle: Math.PI, workX: 12, workZ: 32.2, zone: 'Riverside' },
-
-  // Outer West Strip (Plots 22 - 24)
-  { id: 22, label: 'Plot #22', x: -36.5, z: -16, facingAngle: Math.PI / 2, workX: -32.2, workZ: -16, zone: 'Residential' },
-  { id: 23, label: 'Plot #23', x: -36.5, z: 10, facingAngle: Math.PI / 2, workX: -32.2, workZ: 10, zone: 'Market' },
-  { id: 24, label: 'Plot #24', x: -36.5, z: 20, facingAngle: Math.PI / 2, workX: -32.2, workZ: 20, zone: 'Residential' },
+  // Additional Outer Plots (Plots 16 - 20; civic landmarks occupy remaining outer pads)
+  { id: 16, label: 'Plot #16', x: -7, z: -36.5, facingAngle: 0, workX: -7, workZ: -32.2, zone: 'Market' },
+  { id: 17, label: 'Plot #17', x: -18, z: 36.5, facingAngle: Math.PI, workX: -18, workZ: 32.2, zone: 'Residential' },
+  { id: 18, label: 'Plot #18', x: -7, z: 36.5, facingAngle: Math.PI, workX: -7, workZ: 32.2, zone: 'Market' },
+  { id: 19, label: 'Plot #19', x: -36.5, z: -21, facingAngle: Math.PI / 2, workX: -32.2, workZ: -21, zone: 'Residential' },
+  { id: 20, label: 'Plot #20', x: -36.5, z: 24, facingAngle: Math.PI / 2, workX: -32.2, workZ: 24, zone: 'Residential' },
+  // Special VIP Mansion Plot #21 (occupied by Tiwari Grand Mansion!)
+  { id: 21, label: 'VIP Estate #21', x: 11, z: 37.5, facingAngle: Math.PI, workX: 11, workZ: 32.2, zone: 'Estate' },
 ];
 
 export const PLOT_MAP: Record<number, PlotDefinition> = Object.fromEntries(
   CITY_PLOTS.map((p) => [p.id, p])
 );
 
-/**
- * Perimeter elevated railway loop waypoints (clockwise rounded square at ±44.5)
- */
+export function getZoneNameAt(x: number, z: number): string {
+  for (const lm of CITY_LANDMARKS) {
+    if (Math.hypot(x - lm.x, z - lm.z) < 10.5) {
+      return `near ${lm.name}`;
+    }
+  }
+  if (Math.hypot(x - 18.5, z + 9.2) < 7.5) return 'at Central Park Fountain';
+  if (x > 29) return 'along Riverside Promenade';
+  if (x < 0 && z < 0) return 'in North-West Quarter';
+  if (x >= 0 && z < 0) return 'in North-East Quarter';
+  if (x < 0 && z >= 0) return 'in South-West Market';
+  return 'in South-East Plaza';
+}
+
 export function getRailwayPointAt(t: number): { x: number; z: number; angle: number } {
-  // Normalized t in [0, 1)
   const wrapped = ((t % 1) + 1) % 1;
-  const R = 45.5;
+  const R = 46.5;
   const cornerR = 8;
   const straight = (R - cornerR) * 2;
   const arcLen = (Math.PI / 2) * cornerR;
@@ -78,12 +153,10 @@ export function getRailwayPointAt(t: number): { x: number; z: number; angle: num
   let d = wrapped * totalLen;
 
   const evalSeg = (): { x: number; z: number; dx: number; dz: number } => {
-    // 1. North straight: (-R+cornerR, -R) -> (R-cornerR, -R)
     if (d < straight) {
       return { x: -R + cornerR + d, z: -R, dx: 1, dz: 0 };
     }
     d -= straight;
-    // 2. NE corner arc
     if (d < arcLen) {
       const a = -Math.PI / 2 + d / cornerR;
       return {
@@ -94,12 +167,10 @@ export function getRailwayPointAt(t: number): { x: number; z: number; angle: num
       };
     }
     d -= arcLen;
-    // 3. East straight
     if (d < straight) {
       return { x: R, z: -R + cornerR + d, dx: 0, dz: 1 };
     }
     d -= straight;
-    // 4. SE corner arc
     if (d < arcLen) {
       const a = d / cornerR;
       return {
@@ -110,12 +181,10 @@ export function getRailwayPointAt(t: number): { x: number; z: number; angle: num
       };
     }
     d -= arcLen;
-    // 5. South straight
     if (d < straight) {
       return { x: R - cornerR - d, z: R, dx: -1, dz: 0 };
     }
     d -= straight;
-    // 6. SW corner arc
     if (d < arcLen) {
       const a = Math.PI / 2 + d / cornerR;
       return {
@@ -126,12 +195,10 @@ export function getRailwayPointAt(t: number): { x: number; z: number; angle: num
       };
     }
     d -= arcLen;
-    // 7. West straight
     if (d < straight) {
       return { x: -R, z: R - cornerR - d, dx: 0, dz: -1 };
     }
     d -= straight;
-    // 8. NW corner arc
     const a = Math.PI + d / cornerR;
     return {
       x: -R + cornerR + Math.cos(a) * cornerR,
@@ -145,9 +212,6 @@ export function getRailwayPointAt(t: number): { x: number; z: number; angle: num
   return { x: p.x, z: p.z, angle: Math.atan2(p.dx, p.dz) };
 }
 
-/**
- * Sidewalk waypoint network for citizens walking around city blocks safely.
- */
 export interface SidewalkNode {
   x: number;
   z: number;
@@ -170,4 +234,10 @@ export const SIDEWALK_RING_POINTS: SidewalkNode[] = [
   { x: 4.5, z: -4.5 },
   { x: 4.5, z: 4.5 },
   { x: -4.5, z: 4.5 },
+  // Civic visits
+  { x: -18, z: -32.2 },
+  { x: 12, z: -32.2 },
+  { x: -32.2, z: -10 },
+  { x: -32.2, z: 14 },
+  { x: 11, z: 32.2 },
 ];
