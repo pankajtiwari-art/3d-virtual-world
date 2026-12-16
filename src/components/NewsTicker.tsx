@@ -1,12 +1,14 @@
 import React from 'react';
-import { Flame, Radio, Siren } from 'lucide-react';
-import { AmbulanceTelemetry, NewsBroadcast } from '../game/types';
+import { Flame, Radio, Siren, TrainFront } from 'lucide-react';
+import { AmbulanceTelemetry, NewsBroadcast, TrainTelemetry } from '../game/types';
 
 interface NewsTickerProps {
   newsFeed: NewsBroadcast[];
   ambulance: AmbulanceTelemetry;
+  train: TrainTelemetry;
   onOpenMediaHouse: () => void;
   onTrackAmbulance: () => void;
+  onTrackTrain: () => void;
 }
 
 const CATEGORY_STYLES: Record<NewsBroadcast['category'], string> = {
@@ -17,6 +19,7 @@ const CATEGORY_STYLES: Record<NewsBroadcast['category'], string> = {
   WEATHER: 'bg-sky-600 text-white',
   CITY: 'bg-indigo-600 text-white',
   AI: 'bg-violet-600 text-white',
+  VILLAGE: 'bg-lime-600 text-slate-950',
 };
 
 const AMBULANCE_LABELS: Record<AmbulanceTelemetry['phase'], string> = {
@@ -31,8 +34,10 @@ const AMBULANCE_LABELS: Record<AmbulanceTelemetry['phase'], string> = {
 export const NewsTicker: React.FC<NewsTickerProps> = ({
   newsFeed,
   ambulance,
+  train,
   onOpenMediaHouse,
   onTrackAmbulance,
+  onTrackTrain,
 }) => {
   const latest = newsFeed[0];
   if (!latest) return null;
@@ -40,7 +45,7 @@ export const NewsTicker: React.FC<NewsTickerProps> = ({
   const showAmbulance = ambulance.phase !== 'idle';
 
   return (
-    <div className="pointer-events-none fixed top-[84px] left-3 right-3 sm:top-4 sm:left-5 sm:right-auto sm:max-w-[340px] z-20 flex flex-col gap-1.5">
+    <div className="pointer-events-none fixed top-[116px] left-3 right-3 sm:top-4 sm:left-5 sm:right-auto sm:max-w-[330px] z-20 flex flex-col gap-1.5">
       <button
         type="button"
         onClick={onOpenMediaHouse}
@@ -62,6 +67,28 @@ export const NewsTicker: React.FC<NewsTickerProps> = ({
           className="truncate text-[11px] font-medium text-slate-100"
         >
           {latest.headline}
+        </span>
+      </button>
+
+      {/* Live Intercity Express Train Status Strip */}
+      <button
+        type="button"
+        onClick={onTrackTrain}
+        data-testid="train-status-banner"
+        className={`pointer-events-auto flex items-center gap-2 rounded-lg border px-2.5 py-1 text-left text-[10px] font-bold shadow-lg transition-colors cursor-pointer ${
+          train.phase === 'boarding_city' || train.phase === 'boarding_village'
+            ? 'border-amber-400/60 bg-amber-950/90 text-amber-100 hover:bg-amber-900'
+            : 'border-sky-500/50 bg-slate-950/90 text-sky-100 hover:bg-slate-900'
+        }`}
+      >
+        <TrainFront className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+        <span className="truncate">
+          {train.phase === 'boarding_city' || train.phase === 'boarding_village'
+            ? `BOARDING @ ${train.stationName}`
+            : `EXPRESS → ${train.nextStationName}`}
+        </span>
+        <span className="ml-auto rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-mono-num shrink-0">
+          {train.passengersOnboard} pax
         </span>
       </button>
 

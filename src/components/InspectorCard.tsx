@@ -79,6 +79,7 @@ const NEWS_BADGE: Record<string, string> = {
   WEATHER: 'bg-sky-600 text-white',
   CITY: 'bg-indigo-600 text-white',
   AI: 'bg-violet-600 text-white',
+  VILLAGE: 'bg-lime-600 text-slate-950',
 };
 
 export const InspectorCard: React.FC<InspectorCardProps> = ({
@@ -250,8 +251,22 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
               {telemetry ? telemetry.activity : citizen.brain.activity}
             </div>
             <div className="text-[10px] text-slate-400">
-              {telemetry ? `Location: ${telemetry.zone}` : 'Monitoring city movement...'}
+              {telemetry ? `Location: ${telemetry.zone}` : 'Monitoring world movement...'}
             </div>
+            {telemetry && telemetry.workProgress > 0 && (
+              <div className="mt-1.5 space-y-0.5">
+                <div className="flex justify-between text-[10px] font-bold text-emerald-300">
+                  <span>Active Work / Harvest Shift</span>
+                  <span>{telemetry.workProgress}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-400"
+                    style={{ width: `${Math.min(100, telemetry.workProgress)}%` }}
+                  />
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -365,6 +380,9 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
                 {job.title}
               </div>
               <div className="text-[10px] text-slate-400">{job.category}</div>
+              <div className="text-[10px] text-emerald-300 font-medium">
+                {citizen.shiftsCompleted} shifts · Earned {formatRupees(citizen.totalEarned)}
+              </div>
             </dd>
           </div>
 
@@ -939,6 +957,73 @@ export const InspectorCard: React.FC<InspectorCardProps> = ({
                 </>
               );
             })()}
+          </div>
+        )}
+        {/* INTERCITY RAILWAY STATIONS (City Central Junction & Kisanpur Gram Station) */}
+        {(selection.landmarkId === 'city_station' || selection.landmarkId === 'village_station') && (
+          <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-sky-800/60 bg-sky-950/30 p-2.5">
+                <div className="text-[10px] uppercase tracking-wide text-sky-300">Total Trips</div>
+                <div className="mt-0.5 font-mono-num text-sm font-bold text-white">
+                  {state.totalTrainTrips}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900 p-2.5">
+                <div className="text-[10px] uppercase tracking-wide text-slate-400">Line</div>
+                <div className="mt-0.5 text-xs font-bold text-amber-300">
+                  Shahar ↔ Kisanpur
+                </div>
+              </div>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              The Intercity Express halts at both platforms so citizens and farmers can freely travel
+              between Live City Central Junction and Kisanpur Gram Station.
+            </p>
+          </div>
+        )}
+
+        {/* KISANPUR BANYAN CHAUPAL & KISAN MANDI */}
+        {(selection.landmarkId === 'village_chaupal' || selection.landmarkId === 'kisan_mandi') && (
+          <div className="mt-3 space-y-3 border-t border-slate-800 pt-3">
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-lg border border-lime-800/60 bg-lime-950/30 p-2.5">
+                <div className="text-[10px] uppercase tracking-wide text-lime-300">Harvests</div>
+                <div className="mt-0.5 font-mono-num text-sm font-bold text-white">
+                  {state.totalHarvests}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-800 bg-slate-900 p-2.5">
+                <div className="text-[10px] uppercase tracking-wide text-slate-400">Villagers</div>
+                <div className="mt-0.5 font-mono-num text-sm font-bold text-emerald-300">
+                  {stats.villagePopulation}
+                </div>
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-lime-300">
+                Kisanpur Farmers &amp; Village Artisans
+              </div>
+              <ul className="mt-1.5 max-h-48 space-y-1 overflow-y-auto city-scroll">
+                {state.citizens
+                  .filter((c) => {
+                    const b = state.buildings.find((x) => x.id === c.buildingId);
+                    return b && PLOT_MAP[b.plotId]?.region === 'village';
+                  })
+                  .map((c) => (
+                    <li key={c.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectCitizen(c.id)}
+                        className="w-full flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs hover:bg-slate-800 cursor-pointer"
+                      >
+                        <span className="font-semibold text-white">{c.username}</span>
+                        <span className="text-lime-300">{getJobById(c.jobId).title}</span>
+                      </button>
+                    </li>
+                  ))}
+              </ul>
+            </div>
           </div>
         )}
       </aside>

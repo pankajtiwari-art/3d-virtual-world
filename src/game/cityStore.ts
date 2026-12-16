@@ -4,6 +4,7 @@ import {
   BrainDestination,
   BrainMood,
   BuildingRecord,
+  CitizenActionKind,
   CitizenBrainState,
   CitizenRecord,
   CityState,
@@ -13,11 +14,12 @@ import {
   Gender,
   JobDefinition,
   NewsBroadcast,
+  SocialPost,
   StructureType,
   WeatherMode,
 } from './types';
 
-export const STORAGE_KEY = 'live_city_build_state_v3';
+export const STORAGE_KEY = 'live_city_build_state_v4';
 
 export const DEATH_CAUSES: DeathCause[] = [
   'Sudden Heart Attack',
@@ -48,10 +50,10 @@ const PERSONALITY_TRAITS = [
   'Disciplined, observant, deeply loyal to duty',
   'Street-smart, restless, always plotting the next big move',
   'Kind-hearted, calm under pressure, helps neighbors first',
-  'Creative, witty, dreams of going viral on LCB 24x7',
-  'Sharp-minded, cautious with money, watches the bank rates',
-  'Cheerful, social butterfly, loves Central Park evenings',
-  'Visionary leader, proud of the city skyline and community',
+  'Creative, witty, dreams of going viral on CityGram',
+  'Hardworking kisan, deeply proud of Kisanpur farmlands and harvest',
+  'Cheerful, social butterfly, loves train rides between Gaon and Shahar',
+  'Visionary leader, proud of the city skyline and rural prosperity',
 ];
 
 const SKIN_TONES = ['#f5d0b5', '#e6b89c', '#d19a72', '#b97c52', '#8d5524'];
@@ -61,6 +63,16 @@ const HOUSE_ROOFS = ['#dc2626', '#c81e1e', '#b91c1c', '#e11d48'];
 const HOUSE_WALLS = ['#fef3c7', '#f8fafc', '#ffedd5', '#e0f2fe', '#fce7f3'];
 const TOWER_WALLS = ['#cbd5e1', '#bae6fd', '#e2e8f0', '#ddd6fe', '#fed7aa'];
 const TOWER_ACCENTS = ['#0284c7', '#4f46e5', '#0d9488', '#e11d48', '#d97706'];
+
+const RANDOM_FIRST_NAMES_M = [
+  'Siddharth', 'Aman', 'Deepak', 'Karan', 'Mohit', 'Rajesh', 'Suraj', 'Manish',
+  'Harsh', 'Prakash', 'Gaurav', 'PankajK', 'Vivek', 'Tarun', 'Nikhil', 'Yash',
+  'Mahesh', 'Dinesh', 'Ashok', 'Ramesh',
+];
+const RANDOM_FIRST_NAMES_F = [
+  'Kavya', 'Nisha', 'Pooja', 'Swati', 'Divya', 'Sunita', 'Kiran', 'Radha',
+  'Sneha', 'Shreya', 'Bhavna', 'Geeta', 'Aarti', 'Komal', 'Roshni', 'Payal',
+];
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -76,26 +88,48 @@ function makeAccountNumber(seed: number): string {
   return `LCB-${num}`;
 }
 
+export function isAgriculturalJob(jobId: string): boolean {
+  const job = getJobById(jobId);
+  return (
+    job.category === 'Agriculture & Labor' ||
+    ['farmer', 'dairy_farmer', 'gardener', 'tractor_driver', 'organic_farmer', 'beekeeper'].includes(jobId)
+  );
+}
+
 export function createDefaultBrain(
   seedKey: string,
   job: JobDefinition,
   overrides?: Partial<CitizenBrainState>
 ): CitizenBrainState {
   const h = hashString(seedKey + job.id);
+  const isFarm = isAgriculturalJob(job.id);
   const defaultMood: BrainMood = job.isEvil
     ? 'Mischievous'
     : job.category === 'Police & Law Force'
       ? 'Alert'
       : 'Happy';
+  const defaultDest: BrainDestination = isFarm
+    ? 'farmlands'
+    : job.category === 'Police & Law Force'
+      ? 'police_station'
+      : 'work';
+  const defaultAction: CitizenActionKind = isFarm
+    ? 'farming'
+    : job.category === 'Police & Law Force'
+      ? 'patrolling'
+      : 'working';
   return {
     personality: PERSONALITY_TRAITS[h % PERSONALITY_TRAITS.length],
     mood: defaultMood,
     thought: job.isEvil
       ? `Keeping an eye on Live City Central Bank vault...`
-      : `Ready for another lively day as ${job.title}!`,
-    activity: `Working as ${job.title}`,
-    destination: job.category === 'Police & Law Force' ? 'police_station' : 'work',
-    memories: [`Started life in Live City as ${job.title}.`],
+      : isFarm
+        ? `Morning dew on Kisanpur crops—going to tend the fields!`
+        : `Ready for another productive shift as ${job.title}!`,
+    activity: isFarm ? `Tending Kisanpur crops` : `Working as ${job.title}`,
+    destination: defaultDest,
+    actionKind: defaultAction,
+    memories: [`Started life in the Live City & Kisanpur world as ${job.title}.`],
     chatHistory: [],
     lastThoughtAt: null,
     ...overrides,
@@ -114,16 +148,67 @@ export function pushNews(
     category,
     timestamp: now,
   };
-  return [entry, ...feed].slice(0, 32);
+  return [entry, ...feed].slice(0, 36);
 }
 
 export function formatRupees(amount: number): string {
   return `₹${Math.max(0, Math.round(amount)).toLocaleString('en-IN')}`;
 }
 
+function makeStarterCitizen(
+  spec: {
+    id: string;
+    username: string;
+    displayName?: string;
+    gender: Gender;
+    buildingId: string;
+    flatNumber: number;
+    jobId: string;
+    mateId?: string | null;
+    skinIdx: number;
+    hairIdx: number;
+    createdAt: number;
+    hasBankAccount?: boolean;
+    accountNumber: string;
+    bankBalance: number;
+    illness?: string;
+    isVip?: boolean;
+    brainOverrides?: Partial<CitizenBrainState>;
+  }
+): CitizenRecord {
+  const job = getJobById(spec.jobId);
+  return {
+    id: spec.id,
+    username: spec.username,
+    displayName: spec.displayName,
+    gender: spec.gender,
+    buildingId: spec.buildingId,
+    flatNumber: spec.flatNumber,
+    jobId: job.id,
+    mateId: spec.mateId ?? null,
+    skinTone: SKIN_TONES[spec.skinIdx % SKIN_TONES.length],
+    hairColor: HAIR_COLORS[spec.hairIdx % HAIR_COLORS.length],
+    createdAt: spec.createdAt,
+    hasBankAccount: spec.hasBankAccount ?? true,
+    accountNumber: spec.accountNumber,
+    bankBalance: spec.bankBalance,
+    totalEarned: 0,
+    shiftsCompleted: 0,
+    illness: spec.illness ?? 'Healthy',
+    isDead: false,
+    causeOfDeath: null,
+    diedAt: null,
+    isCremated: false,
+    crematedAt: null,
+    isVip: spec.isVip,
+    brain: createDefaultBrain(spec.id + spec.username, job, spec.brainOverrides),
+  };
+}
+
 export function createInitialCityState(): CityState {
   const now = 1735689600000;
   const buildings: BuildingRecord[] = [
+    // ================= LIVE CITY (SHAHAR) BUILDINGS =================
     {
       id: 'b_mansion_vip',
       plotId: 21,
@@ -143,13 +228,22 @@ export function createInitialCityState(): CityState {
       createdAt: now + 1,
     },
     {
+      id: 'b_tower_2',
+      plotId: 7,
+      type: 'tower',
+      name: 'Metro Tech Heights',
+      roofColor: '#4f46e5',
+      wallColor: '#bae6fd',
+      createdAt: now + 2,
+    },
+    {
       id: 'b_house_1',
       plotId: 3,
       type: 'house',
       name: 'Rohan & Priya Villa',
       roofColor: '#dc2626',
       wallColor: '#fef3c7',
-      createdAt: now + 2,
+      createdAt: now + 3,
     },
     {
       id: 'b_house_2',
@@ -158,7 +252,7 @@ export function createInitialCityState(): CityState {
       name: 'Meera Kutir',
       roofColor: '#b91c1c',
       wallColor: '#ffedd5',
-      createdAt: now + 3,
+      createdAt: now + 4,
     },
     {
       id: 'b_cabin_1',
@@ -167,16 +261,16 @@ export function createInitialCityState(): CityState {
       name: 'Kabir Timber Cabin',
       roofColor: '#8c4e27',
       wallColor: '#b47b49',
-      createdAt: now + 4,
+      createdAt: now + 5,
     },
     {
       id: 'b_cabin_2',
       plotId: 8,
       type: 'cabin',
-      name: 'Sana Bakery Cottage',
+      name: 'Sana Bank Cottage',
       roofColor: '#9a5b32',
       wallColor: '#c08452',
-      createdAt: now + 5,
+      createdAt: now + 6,
     },
     {
       id: 'b_house_3',
@@ -185,12 +279,77 @@ export function createInitialCityState(): CityState {
       name: 'Inspector Vikram Quarters',
       roofColor: '#c81e1e',
       wallColor: '#e0f2fe',
-      createdAt: now + 6,
+      createdAt: now + 7,
+    },
+    {
+      id: 'b_house_4',
+      plotId: 5,
+      type: 'house',
+      name: 'Bunty Chaat Bhavan',
+      roofColor: '#e11d48',
+      wallColor: '#fef3c7',
+      createdAt: now + 8,
+    },
+    // ================= KISANPUR VILLAGE (GAON) HOMES =================
+    {
+      id: 'b_gaon_1',
+      plotId: 22,
+      type: 'cabin',
+      name: 'Ramu Kisan Farmhouse',
+      roofColor: '#9a5b32',
+      wallColor: '#d9b99b',
+      createdAt: now + 9,
+    },
+    {
+      id: 'b_gaon_2',
+      plotId: 23,
+      type: 'house',
+      name: 'Sarpanch Haveli',
+      roofColor: '#b91c1c',
+      wallColor: '#fef3c7',
+      createdAt: now + 10,
+    },
+    {
+      id: 'b_gaon_3',
+      plotId: 24,
+      type: 'cabin',
+      name: 'Savitri Dairy Kutir',
+      roofColor: '#8c4e27',
+      wallColor: '#e7cba9',
+      createdAt: now + 11,
+    },
+    {
+      id: 'b_gaon_4',
+      plotId: 25,
+      type: 'cabin',
+      name: 'Bhola Sarson Farm Hut',
+      roofColor: '#7c431f',
+      wallColor: '#d6b48e',
+      createdAt: now + 12,
+    },
+    {
+      id: 'b_gaon_5',
+      plotId: 26,
+      type: 'house',
+      name: 'Munna Mandi Niwas',
+      roofColor: '#c81e1e',
+      wallColor: '#ffedd5',
+      createdAt: now + 13,
+    },
+    {
+      id: 'b_gaon_6',
+      plotId: 28,
+      type: 'cabin',
+      name: 'Lakshmi Handloom Ghar',
+      roofColor: '#a16236',
+      wallColor: '#f5dec2',
+      createdAt: now + 14,
     },
   ];
 
   const citizens: CitizenRecord[] = [
-    {
+    // ==================== LIVE CITY RESIDENTS (16) ====================
+    makeStarterCitizen({
       id: 'c_pankaj_vip',
       username: '@pankaj_tiwari.0',
       displayName: 'Pankaj Tiwari',
@@ -198,29 +357,22 @@ export function createInitialCityState(): CityState {
       buildingId: 'b_mansion_vip',
       flatNumber: 1,
       jobId: 'city_founder',
-      mateId: null,
-      skinTone: SKIN_TONES[2],
-      hairColor: HAIR_COLORS[0],
+      skinIdx: 2,
+      hairIdx: 0,
       createdAt: now + 5,
-      hasBankAccount: true,
       accountNumber: 'LCB-000001',
       bankBalance: 25000000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
       isVip: true,
-      brain: createDefaultBrain('c_pankaj_vip', getJobById('city_founder'), {
-        personality: 'Charismatic founder & visionary tycoon who built Live City from scratch',
+      brainOverrides: {
+        personality: 'Charismatic founder & visionary tycoon who built Live City and connected Kisanpur Gaon',
         mood: 'Excited',
-        thought: 'Watching Live City grow from Tiwari Grand Mansion feels incredible!',
+        thought: 'Express trains now link Live City with Kisanpur farmlands—what a milestone!',
         destination: 'mansion',
-        memories: ['Inaugurated Tiwari Grand Mansion at VIP Estate #21.'],
-      }),
-    },
-    {
+        actionKind: 'working',
+        memories: ['Connected Live City & Kisanpur Village with 3 highways and Express Rail.'],
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_1',
       username: '@Rohan',
       gender: 'Male',
@@ -228,25 +380,20 @@ export function createInitialCityState(): CityState {
       flatNumber: 1,
       jobId: 'chaiwala',
       mateId: 'c_2',
-      skinTone: SKIN_TONES[2],
-      hairColor: HAIR_COLORS[0],
+      skinIdx: 2,
+      hairIdx: 0,
       createdAt: now + 10,
-      hasBankAccount: true,
       accountNumber: 'LCB-102481',
       bankBalance: 64500,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_1', getJobById('chaiwala'), {
-        personality: 'Cheerful master chaiwala who knows every secret in the market',
-        thought: 'Fresh adrak-elaichi chai is boiling—rush hour customers coming!',
+      brainOverrides: {
+        personality: 'Cheerful master chaiwala who gets fresh milk straight from Kisanpur Dairy',
+        thought: 'Fresh kulhad chai with Savitri Devi’s village milk—customers are lining up!',
+        destination: 'work',
+        actionKind: 'working',
         memories: ['Paired happily with Dr. @Priya at Rohan & Priya Villa.'],
-      }),
-    },
-    {
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_2',
       username: '@Priya',
       gender: 'Female',
@@ -254,234 +401,580 @@ export function createInitialCityState(): CityState {
       flatNumber: 1,
       jobId: 'doctor',
       mateId: 'c_1',
-      skinTone: SKIN_TONES[1],
-      hairColor: HAIR_COLORS[0],
+      skinIdx: 1,
+      hairIdx: 0,
       createdAt: now + 11,
-      hasBankAccount: true,
       accountNumber: 'LCB-102482',
       bankBalance: 420000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_2', getJobById('doctor'), {
-        personality: 'Compassionate MBBS doctor dedicated to keeping every resident healthy',
+      brainOverrides: {
+        personality: 'Compassionate MBBS doctor who checks patients in both City Hospital and Kisanpur',
         mood: 'Focused',
-        thought: 'Checking on Constable Kabir’s viral fever at City General Hospital.',
+        thought: 'Checking Constable Kabir’s fever, then planning a village health visit by train.',
         destination: 'hospital',
-        memories: ['Joined City General Hospital medical board.'],
-      }),
-    },
-    {
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_3',
       username: '@Arjun',
       gender: 'Male',
       buildingId: 'b_tower_1',
       flatNumber: 1,
       jobId: 'bank_robber',
-      mateId: null,
-      skinTone: SKIN_TONES[2],
-      hairColor: HAIR_COLORS[1],
+      skinIdx: 2,
+      hairIdx: 1,
       createdAt: now + 12,
       hasBankAccount: false,
       accountNumber: 'LCB-104910',
       bankBalance: 185000,
       illness: 'High Blood Pressure',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_3', getJobById('bank_robber'), {
-        personality: 'Sly underworld mastermind always dodging Inspector Vikram',
+      brainOverrides: {
+        personality: 'Sly underworld mastermind plotting escapes via the Kisanpur train',
         mood: 'Mischievous',
-        thought: 'Inspector Vikram is patrolling near the bank... time to stay low!',
+        thought: 'Inspector Vikram is watching the bank... maybe I should slip onto the village train!',
         destination: 'bank',
-        memories: ['Scouted Live City Central Bank vault entrance.'],
-      }),
-    },
-    {
+        actionKind: 'patrolling',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_4',
       username: '@Ananya',
       gender: 'Female',
       buildingId: 'b_tower_1',
       flatNumber: 2,
       jobId: 'news_anchor',
-      mateId: null,
-      skinTone: SKIN_TONES[0],
-      hairColor: HAIR_COLORS[2],
+      skinIdx: 0,
+      hairIdx: 2,
       createdAt: now + 13,
-      hasBankAccount: true,
       accountNumber: 'LCB-105221',
       bankBalance: 310000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_4', getJobById('news_anchor'), {
-        personality: 'Energetic prime-time anchor chasing breaking stories for LCB 24x7',
+      brainOverrides: {
+        personality: 'Energetic prime-time anchor reporting live from both Shahar and Gaon',
         mood: 'Excited',
-        thought: 'Going live from LCB 24x7 Media House with city headlines!',
+        thought: 'Going live on LCB 24x7 and CityGram about the bumper wheat harvest in Kisanpur!',
         destination: 'media_house',
-        memories: ['Anchored the opening broadcast of LCB 24x7 Media House.'],
-      }),
-    },
-    {
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_5',
       username: '@Meera',
       gender: 'Female',
       buildingId: 'b_house_2',
       flatNumber: 1,
       jobId: 'nurse',
-      mateId: null,
-      skinTone: SKIN_TONES[1],
-      hairColor: HAIR_COLORS[0],
+      skinIdx: 1,
+      hairIdx: 0,
       createdAt: now + 14,
-      hasBankAccount: true,
       accountNumber: 'LCB-106332',
       bankBalance: 128000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_5', getJobById('nurse'), {
-        personality: 'Warm, tireless hospital nurse who keeps emergency ambulance stocked',
+      brainOverrides: {
+        personality: 'Warm hospital nurse keeping emergency care and 108 ambulance ready',
         mood: 'Grateful',
-        thought: 'Ambulance is fueled and ready at Hospital bay.',
+        thought: 'Emergency ward is stocked and 108 Ambulance is ready for both city and village.',
         destination: 'hospital',
-        memories: ['Prepared the City General Hospital Emergency Ward.'],
-      }),
-    },
-    {
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_6',
       username: '@Kabir',
       gender: 'Male',
       buildingId: 'b_cabin_1',
       flatNumber: 1,
       jobId: 'constable',
-      mateId: null,
-      skinTone: SKIN_TONES[3],
-      hairColor: HAIR_COLORS[0],
+      skinIdx: 3,
+      hairIdx: 0,
       createdAt: now + 15,
-      hasBankAccount: true,
       accountNumber: 'LCB-107119',
       bankBalance: 89000,
       illness: 'Mild Viral Fever',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_6', getJobById('constable'), {
+      brainOverrides: {
         personality: 'Brave young police constable aiming for promotion to Head Constable',
         mood: 'Alert',
-        thought: 'Even with mild fever, I am keeping the traffic intersection safe.',
+        thought: 'Patrolling NH-1 Highway checkpoint to keep Shahar-Gaon travelers safe!',
         destination: 'police_station',
-        memories: ['Reported for patrol duty under Inspector @Vikram.'],
-      }),
-    },
-    {
+        actionKind: 'patrolling',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_7',
       username: '@Sana',
       gender: 'Female',
       buildingId: 'b_cabin_2',
       flatNumber: 1,
       jobId: 'bank_manager',
-      mateId: null,
-      skinTone: SKIN_TONES[1],
-      hairColor: HAIR_COLORS[2],
+      skinIdx: 1,
+      hairIdx: 2,
       createdAt: now + 16,
-      hasBankAccount: true,
       accountNumber: 'LCB-108445',
       bankBalance: 540000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_7', getJobById('bank_manager'), {
-        personality: 'Sharp financial strategist guarding the Live City Central Bank vault',
+      brainOverrides: {
+        personality: 'Sharp financial strategist managing kisan crop loans and city vaults',
         mood: 'Focused',
-        thought: 'Vault deposits crossed ₹2.68 Crore today—security locks triple-checked!',
+        thought: 'Approving zero-interest tractor loans for Kisanpur farmers today!',
         destination: 'bank',
-        memories: ['Opened VIP Vault Account LCB-000001 for Pankaj Tiwari.'],
-      }),
-    },
-    {
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
       id: 'c_8',
       username: '@Vikram',
       gender: 'Male',
       buildingId: 'b_house_3',
       flatNumber: 1,
       jobId: 'inspector_sho',
-      mateId: null,
-      skinTone: SKIN_TONES[3],
-      hairColor: HAIR_COLORS[1],
+      skinIdx: 3,
+      hairIdx: 1,
       createdAt: now + 17,
-      hasBankAccount: true,
       accountNumber: 'LCB-109772',
       bankBalance: 275000,
-      illness: 'Healthy',
-      isDead: false,
-      causeOfDeath: null,
-      diedAt: null,
-      isCremated: false,
-      crematedAt: null,
-      brain: createDefaultBrain('c_8', getJobById('inspector_sho'), {
-        personality: 'No-nonsense Police Station SHO keeping underworld suspects in check',
+      brainOverrides: {
+        personality: 'No-nonsense Police Station SHO tracking Bank Robber @Arjun and @Kaalia',
         mood: 'Alert',
-        thought: 'Keeping close surveillance on @Arjun near Central Bank.',
+        thought: 'Keeping sharp eyes on Central Bank and City Station platform.',
         destination: 'police_station',
-        memories: ['Took command of City Police Station HQ.'],
-      }),
+        actionKind: 'patrolling',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_9',
+      username: '@AaravDev',
+      gender: 'Male',
+      buildingId: 'b_tower_2',
+      flatNumber: 1,
+      jobId: 'software_dev',
+      skinIdx: 1,
+      hairIdx: 0,
+      createdAt: now + 18,
+      accountNumber: 'LCB-110201',
+      bankBalance: 485000,
+      brainOverrides: {
+        personality: 'Tech geek who built the CityGram social app and loves evening chai',
+        mood: 'Excited',
+        thought: 'Pushed a live CityGram update—everyone from Gaon to Shahar is chatting!',
+        destination: 'work',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_10',
+      username: '@BuntyChaat',
+      gender: 'Male',
+      buildingId: 'b_house_4',
+      flatNumber: 1,
+      jobId: 'pani_puri_king',
+      skinIdx: 2,
+      hairIdx: 1,
+      createdAt: now + 19,
+      accountNumber: 'LCB-111450',
+      bankBalance: 94000,
+      brainOverrides: {
+        personality: 'Boisterous golgappa king whose spicy chaat is famous across the whole district',
+        mood: 'Happy',
+        thought: 'Fresh pudina pani is chilled—need fresh potatoes from Kisanpur Mandi!',
+        destination: 'work',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_11',
+      username: '@ZoyaExpress',
+      gender: 'Female',
+      buildingId: 'b_tower_2',
+      flatNumber: 2,
+      jobId: 'delivery_rider',
+      skinIdx: 0,
+      hairIdx: 3,
+      createdAt: now + 20,
+      accountNumber: 'LCB-112904',
+      bankBalance: 72000,
+      brainOverrides: {
+        personality: 'Fastest parcel courier crossing between City Central and Kisanpur Station',
+        mood: 'Focused',
+        thought: 'Catching the Express Train to deliver seeds to @RamuKisan!',
+        destination: 'city_station',
+        actionKind: 'commuting_train',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_12',
+      username: '@DevendraRail',
+      gender: 'Male',
+      buildingId: 'b_tower_1',
+      flatNumber: 3,
+      jobId: 'train_driver',
+      skinIdx: 3,
+      hairIdx: 0,
+      createdAt: now + 21,
+      accountNumber: 'LCB-113812',
+      bankBalance: 215000,
+      brainOverrides: {
+        personality: 'Veteran loco pilot proud of on-time stops at City Central and Kisanpur Station',
+        mood: 'Focused',
+        thought: 'Inspecting the Intercity Express schedule at City Central Junction.',
+        destination: 'city_station',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_13',
+      username: '@KaaliaDon',
+      gender: 'Male',
+      buildingId: 'b_tower_1',
+      flatNumber: 4,
+      jobId: 'gangster',
+      skinIdx: 4,
+      hairIdx: 1,
+      createdAt: now + 22,
+      hasBankAccount: false,
+      accountNumber: 'LCB-114309',
+      bankBalance: 320000,
+      brainOverrides: {
+        personality: 'Cunning underworld rival who secretly loves Bunty’s pani puri',
+        mood: 'Mischievous',
+        thought: 'Laying low near the highway bridge while @Vikram patrols downtown.',
+        destination: 'avenue',
+        actionKind: 'patrolling',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_14',
+      username: '@RiyaFitness',
+      gender: 'Female',
+      buildingId: 'b_tower_2',
+      flatNumber: 3,
+      jobId: 'fitness_trainer',
+      skinIdx: 1,
+      hairIdx: 2,
+      createdAt: now + 23,
+      accountNumber: 'LCB-115620',
+      bankBalance: 162000,
+      brainOverrides: {
+        personality: 'High-energy wellness coach hosting sunrise yoga at Central Park',
+        mood: 'Happy',
+        thought: 'Morning jogging club at Central Park Fountain—fresh air beats everything!',
+        destination: 'park',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_15',
+      username: '@RajuAuto',
+      gender: 'Male',
+      buildingId: 'b_tower_2',
+      flatNumber: 4,
+      jobId: 'auto_driver',
+      skinIdx: 2,
+      hairIdx: 0,
+      createdAt: now + 24,
+      accountNumber: 'LCB-116105',
+      bankBalance: 58000,
+      illness: 'Migraine',
+      brainOverrides: {
+        personality: 'Friendly auto driver who plays retro Kishore Kumar songs on highway rides',
+        mood: 'Happy',
+        thought: 'Waiting outside City Station to ferry passengers heading to Tiwari Mansion!',
+        destination: 'city_station',
+        actionKind: 'working',
+      },
+    }),
+
+    // ==================== KISANPUR VILLAGE & FARMERS (8) ====================
+    makeStarterCitizen({
+      id: 'c_v1',
+      username: '@RamuKisan',
+      displayName: 'Ramu Kisan',
+      gender: 'Male',
+      buildingId: 'b_gaon_1',
+      flatNumber: 1,
+      jobId: 'farmer',
+      mateId: 'c_v3',
+      skinIdx: 3,
+      hairIdx: 1,
+      createdAt: now + 25,
+      accountNumber: 'LCB-201001',
+      bankBalance: 145000,
+      brainOverrides: {
+        personality: 'Wise, soil-loving wheat farmer of Kisanpur who greets sunrise in his fields',
+        mood: 'Grateful',
+        thought: 'Golden wheat stalks in Field #1 are ripe—time for a bumper harvest!',
+        destination: 'farmlands',
+        actionKind: 'farming',
+        memories: ['Sowed Golden Wheat Field #1 in Kisanpur Farmlands.'],
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v2',
+      username: '@SarpanchJi',
+      displayName: 'Sarpanch Thakur',
+      gender: 'Male',
+      buildingId: 'b_gaon_2',
+      flatNumber: 1,
+      jobId: 'politician',
+      skinIdx: 2,
+      hairIdx: 4,
+      createdAt: now + 26,
+      accountNumber: 'LCB-201002',
+      bankBalance: 680000,
+      brainOverrides: {
+        personality: 'Respected village elder hosting panchayat meetings under Kisanpur Banyan Chaupal',
+        mood: 'Happy',
+        thought: 'Calling everyone to Gram Chaupal to celebrate the new Kisanpur Rail Station!',
+        destination: 'village_chaupal',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v3',
+      username: '@SavitriDevi',
+      displayName: 'Savitri Devi',
+      gender: 'Female',
+      buildingId: 'b_gaon_1',
+      flatNumber: 1,
+      jobId: 'dairy_farmer',
+      mateId: 'c_v1',
+      skinIdx: 2,
+      hairIdx: 0,
+      createdAt: now + 27,
+      accountNumber: 'LCB-201003',
+      bankBalance: 132000,
+      brainOverrides: {
+        personality: 'Kind dairy farmer supplying pure cow milk to @Rohan’s city tea stall',
+        mood: 'Happy',
+        thought: 'Fresh milk cans are ready at Kisanpur Dairy Pasture—sending them to Kisan Mandi!',
+        destination: 'farmlands',
+        actionKind: 'farming',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v4',
+      username: '@BholaKisan',
+      displayName: 'Bhola Kisan',
+      gender: 'Male',
+      buildingId: 'b_gaon_4',
+      flatNumber: 1,
+      jobId: 'farmer',
+      skinIdx: 4,
+      hairIdx: 1,
+      createdAt: now + 28,
+      accountNumber: 'LCB-201004',
+      bankBalance: 98000,
+      brainOverrides: {
+        personality: 'Jolly mustard and sugarcane farmer who loves posting sunset farm selfies on CityGram',
+        mood: 'Excited',
+        thought: 'Yellow sarson blossoms look straight out of a movie today!',
+        destination: 'farmlands',
+        actionKind: 'farming',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v5',
+      username: '@MunnaMandi',
+      displayName: 'Munna Trader',
+      gender: 'Male',
+      buildingId: 'b_gaon_5',
+      flatNumber: 1,
+      jobId: 'veg_vendor',
+      skinIdx: 2,
+      hairIdx: 0,
+      createdAt: now + 29,
+      accountNumber: 'LCB-201005',
+      bankBalance: 175000,
+      brainOverrides: {
+        personality: 'Smart mandi trader riding the daily train from Kisanpur to Live City market',
+        mood: 'Focused',
+        thought: 'Heading to Kisanpur Station to catch the train into Live City with fresh veggies!',
+        destination: 'village_station',
+        actionKind: 'commuting_train',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v6',
+      username: '@LakshmiWeaver',
+      displayName: 'Lakshmi Devi',
+      gender: 'Female',
+      buildingId: 'b_gaon_6',
+      flatNumber: 1,
+      jobId: 'tailor',
+      skinIdx: 1,
+      hairIdx: 0,
+      createdAt: now + 30,
+      accountNumber: 'LCB-201006',
+      bankBalance: 86000,
+      illness: 'Vitamin D Deficiency',
+      brainOverrides: {
+        personality: 'Skilled village handloom artisan crafting traditional sarees for city buyers',
+        mood: 'Grateful',
+        thought: 'Finishing a handwoven silk order for @Ananya at LCB Media House!',
+        destination: 'village_chaupal',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v7',
+      username: '@ChotuTractor',
+      displayName: 'Chotu Singh',
+      gender: 'Male',
+      buildingId: 'b_gaon_3',
+      flatNumber: 1,
+      jobId: 'truck_driver',
+      skinIdx: 3,
+      hairIdx: 1,
+      createdAt: now + 31,
+      accountNumber: 'LCB-201007',
+      bankBalance: 112000,
+      brainOverrides: {
+        personality: 'Energetic tractor & mandi transport driver hauling grain along South Highway',
+        mood: 'Excited',
+        thought: 'Hauling golden wheat sacks from Kisanpur fields to Kisan Mandi!',
+        destination: 'kisan_mandi',
+        actionKind: 'working',
+      },
+    }),
+    makeStarterCitizen({
+      id: 'c_v8',
+      username: '@GopalMali',
+      displayName: 'Gopal Mali',
+      gender: 'Male',
+      buildingId: 'b_gaon_3',
+      flatNumber: 2,
+      jobId: 'gardener',
+      skinIdx: 3,
+      hairIdx: 2,
+      createdAt: now + 32,
+      accountNumber: 'LCB-201008',
+      bankBalance: 74000,
+      brainOverrides: {
+        personality: 'Gentle orchard caretaker growing marigolds and sweet mangoes in Kisanpur',
+        mood: 'Happy',
+        thought: 'Watering the organic vegetable & marigold beds in Field #5!',
+        destination: 'farmlands',
+        actionKind: 'farming',
+      },
+    }),
+  ];
+
+  const socialFeed: SocialPost[] = [
+    {
+      id: 'sp_init_1',
+      authorId: 'c_pankaj_vip',
+      authorUsername: '@pankaj_tiwari.0',
+      authorDisplayName: 'Pankaj Tiwari',
+      authorJobTitle: 'City Founder & Tycoon',
+      authorMood: 'Excited',
+      locationTag: 'Tiwari Grand Mansion, Live City',
+      text: 'Welcome to our expanded 50x Open World! Live City & Kisanpur Village are now linked by 3 Express Highways and our stopping Intercity Train! 🚂🌾🏙️',
+      likes: 18,
+      likedByMayor: false,
+      timestamp: now + 60,
+      comments: [
+        {
+          id: 'sc_init_1',
+          authorId: 'c_v1',
+          authorUsername: '@RamuKisan',
+          authorJobTitle: 'Farmer',
+          text: 'Bahut badhiya Mayor sahab! Now our fresh wheat reaches Shahar in minutes!',
+          timestamp: now + 62,
+        },
+        {
+          id: 'sc_init_2',
+          authorId: 'c_4',
+          authorUsername: '@Ananya',
+          authorJobTitle: 'TV News Anchor',
+          text: 'Covering the inaugural Kisanpur Express run LIVE on LCB 24x7!',
+          timestamp: now + 65,
+        },
+      ],
+    },
+    {
+      id: 'sp_init_2',
+      authorId: 'c_v4',
+      authorUsername: '@BholaKisan',
+      authorDisplayName: 'Bhola Kisan',
+      authorJobTitle: 'Farmer',
+      authorMood: 'Happy',
+      locationTag: 'Sarson Mustard Blossom #3, Kisanpur',
+      text: 'Morning breeze over our golden mustard and wheat farmlands! Who from Live City is taking the train to visit Kisanpur Gaon today?',
+      likes: 11,
+      likedByMayor: false,
+      timestamp: now + 50,
+      comments: [
+        {
+          id: 'sc_init_3',
+          authorId: 'c_1',
+          authorUsername: '@Rohan',
+          authorJobTitle: 'Tea Stall Owner (Chaiwala)',
+          text: 'Sending hot kulhad chai vibes from the city market! Save fresh milk for me @SavitriDevi!',
+          timestamp: now + 52,
+        },
+      ],
+    },
+    {
+      id: 'sp_init_3',
+      authorId: 'c_8',
+      authorUsername: '@Vikram',
+      authorJobTitle: 'Police Inspector (SHO)',
+      authorMood: 'Alert',
+      locationTag: 'City Police Station',
+      text: 'Highway patrol active across NH-1 and Central Bridge Road. @Arjun and @KaaliaDon—do not try anything funny near the bank vault.',
+      likes: 9,
+      likedByMayor: false,
+      timestamp: now + 40,
+      comments: [
+        {
+          id: 'sc_init_4',
+          authorId: 'c_3',
+          authorUsername: '@Arjun',
+          authorJobTitle: 'Bank Robber',
+          text: 'Relax Inspector ji, just enjoying the view from Skyline Tower 😎',
+          timestamp: now + 42,
+        },
+      ],
     },
   ];
 
   const newsFeed: NewsBroadcast[] = [
     {
       id: 'n_init_1',
-      headline: 'VIP UPDATE: Pankaj Tiwari (@pankaj_tiwari.0) inaugurated Tiwari Grand Mansion!',
+      headline: 'MEGA EXPANSION: Live City & Kisanpur Village now linked by 3 Highways & Intercity Rail!',
       category: 'VIP',
-      timestamp: now + 50,
+      timestamp: now + 55,
     },
     {
       id: 'n_init_2',
-      headline: 'AI MINDS ONLINE: Every resident now has an individual Gemini AI Brain!',
+      headline: 'CITYGRAM LIVE: 24 autonomous Gemini AI citizens are thinking, working & chatting freely!',
       category: 'AI',
-      timestamp: now + 45,
+      timestamp: now + 50,
     },
     {
       id: 'n_init_3',
-      headline: 'CRIME ALERT: Police Inspector @Vikram & Constable @Kabir tracking Bank Robber @Arjun.',
-      category: 'CRIME',
-      timestamp: now + 40,
+      headline: 'KISANPUR HARVEST: Farmers @RamuKisan, @SavitriDevi & @BholaKisan tending 6 lush farmlands.',
+      category: 'VILLAGE',
+      timestamp: now + 45,
     },
     {
       id: 'n_init_4',
-      headline: 'SHANTI DHAM: Riverside Moksha Ghat & 24/7 Emergency Ambulance service active.',
+      headline: 'RAIL ALERT: Express Train now stops at City Central Junction & Kisanpur Gram Station for boarding!',
       category: 'CITY',
-      timestamp: now + 30,
+      timestamp: now + 40,
     },
   ];
 
   return {
-    version: 3,
+    version: 4,
     buildings,
     citizens,
     isNight: false,
     weather: 'clear',
     newsFeed,
+    socialFeed,
     cremationLog: [],
     aiBrainEvents: 0,
     healsCount: 0,
     festivalCount: 0,
+    totalHarvests: 0,
+    totalTrainTrips: 0,
   };
 }
 
@@ -490,14 +983,19 @@ export function getCityStats(state: CityState): CityStats {
   let redRoofHouses = 0;
   let towers = 0;
   let mansions = 0;
+  const buildingRegion = new Map<string, 'city' | 'village'>();
   for (const b of state.buildings) {
     if (b.type === 'cabin') cabins++;
     else if (b.type === 'house') redRoofHouses++;
     else if (b.type === 'tower') towers++;
     else if (b.type === 'mansion') mansions++;
+    buildingRegion.set(b.id, PLOT_MAP[b.plotId]?.region ?? 'city');
   }
   const pairedCount = state.citizens.filter((c) => c.mateId !== null && !c.isDead).length;
-  const aliveCount = state.citizens.filter((c) => !c.isDead).length;
+  const aliveCitizens = state.citizens.filter((c) => !c.isDead);
+  const aliveCount = aliveCitizens.length;
+  const cityPopulation = aliveCitizens.filter((c) => (buildingRegion.get(c.buildingId) ?? 'city') === 'city').length;
+  const villagePopulation = aliveCount - cityPopulation;
   const deadCount = state.citizens.length - aliveCount;
   const crematedCount = state.citizens.filter((c) => c.isDead && c.isCremated).length;
   const awaitingAmbulanceCount = state.citizens.filter((c) => c.isDead && !c.isCremated).length;
@@ -511,6 +1009,8 @@ export function getCityStats(state: CityState): CityStats {
     towers,
     mansions,
     population: aliveCount,
+    cityPopulation,
+    villagePopulation,
     aliveCount,
     deadCount,
     crematedCount,
@@ -521,12 +1021,17 @@ export function getCityStats(state: CityState): CityStats {
     totalBankDeposits,
     bankAccountHolders: accountHolders.length,
     aiBrainEvents: state.aiBrainEvents,
+    socialPostsCount: state.socialFeed.length,
+    totalHarvests: state.totalHarvests,
+    totalTrainTrips: state.totalTrainTrips,
   };
 }
 
-export function getFreePlots(state: CityState): number[] {
+export function getFreePlots(state: CityState, region?: 'city' | 'village'): number[] {
   const used = new Set(state.buildings.map((b) => b.plotId));
-  return CITY_PLOTS.filter((p) => !used.has(p.id) && p.zone !== 'Estate').map((p) => p.id);
+  return CITY_PLOTS.filter(
+    (p) => !used.has(p.id) && p.zone !== 'Estate' && (!region || p.region === region)
+  ).map((p) => p.id);
 }
 
 export interface SpawnInput {
@@ -537,6 +1042,7 @@ export interface SpawnInput {
   jobId?: string;
   initialDeposit?: number;
   illness?: string;
+  preferRegion?: 'city' | 'village';
 }
 
 export interface SpawnResult {
@@ -569,7 +1075,7 @@ export function spawnCitizenAndStructure(
     (c) => c.username.toLowerCase() === displayName.toLowerCase()
   );
   if (duplicate) {
-    return { ok: false, error: `Citizen ${displayName} already lives in the city.` };
+    return { ok: false, error: `Citizen ${displayName} already lives in the world.` };
   }
 
   const h = hashString(displayName + now.toString());
@@ -578,6 +1084,8 @@ export function spawnCitizenAndStructure(
       ? input.jobId
       : JOBS[h % JOBS.length].id;
   const job = getJobById(chosenJobId);
+  const autoRegion: 'city' | 'village' =
+    input.preferRegion ?? (isAgriculturalJob(job.id) ? 'village' : 'city');
 
   let targetBuilding: BuildingRecord | null = null;
   const nextBuildings = [...state.buildings];
@@ -592,7 +1100,8 @@ export function spawnCitizenAndStructure(
     targetBuilding = found;
     flatNumber = state.citizens.filter((c) => c.buildingId === found.id).length + 1;
   } else {
-    const freePlots = getFreePlots(state);
+    const regionFreePlots = getFreePlots(state, autoRegion);
+    const anyFreePlots = regionFreePlots.length > 0 ? regionFreePlots : getFreePlots(state);
     let chosenPlotId: number | null = null;
 
     if (input.plotId === 'auto') {
@@ -600,18 +1109,18 @@ export function spawnCitizenAndStructure(
         const existingTowerWithRoom = state.buildings.find((b) => {
           if (b.type !== 'tower') return false;
           const residents = state.citizens.filter((c) => c.buildingId === b.id).length;
-          return residents < 6;
+          return residents < 10;
         });
         if (
           existingTowerWithRoom &&
-          (freePlots.length === 0 ||
+          (anyFreePlots.length === 0 ||
             state.buildings.filter((b) => b.type === 'tower').length >= 3)
         ) {
           targetBuilding = existingTowerWithRoom;
           flatNumber =
             state.citizens.filter((c) => c.buildingId === existingTowerWithRoom.id).length + 1;
-        } else if (freePlots.length > 0) {
-          chosenPlotId = freePlots[0];
+        } else if (anyFreePlots.length > 0) {
+          chosenPlotId = anyFreePlots[0];
         } else {
           const anyTower = state.buildings.find((b) => b.type === 'tower');
           if (anyTower) {
@@ -619,8 +1128,15 @@ export function spawnCitizenAndStructure(
             flatNumber = state.citizens.filter((c) => c.buildingId === anyTower.id).length + 1;
           }
         }
-      } else if (freePlots.length > 0) {
-        chosenPlotId = freePlots[0];
+      } else if (anyFreePlots.length > 0) {
+        chosenPlotId = anyFreePlots[0];
+      } else {
+        // Fallback: share existing cabin/house/tower so world population can scale freely!
+        const shared = state.buildings.find((b) => b.type === 'tower') ?? state.buildings[state.buildings.length - 1];
+        if (shared) {
+          targetBuilding = shared;
+          flatNumber = state.citizens.filter((c) => c.buildingId === shared.id).length + 1;
+        }
       }
     } else {
       const numericPlot = Number(input.plotId);
@@ -649,16 +1165,21 @@ export function spawnCitizenAndStructure(
         return {
           ok: false,
           error:
-            'All city plots are occupied! Choose High-Rise Tower Flat to move into an existing tower.',
+            'All plots are occupied! Choose High-Rise Tower Flat to move into an existing tower.',
         };
       }
       const buildingId = `b_${now}_${h % 10000}`;
       const baseLabel = cleanName.replace(/^@/, '');
+      const isVillage = PLOT_MAP[chosenPlotId]?.region === 'village';
       const name =
         input.structureType === 'cabin'
-          ? `${baseLabel}'s Cabin`
+          ? isVillage
+            ? `${baseLabel} Farm Kutir`
+            : `${baseLabel}'s Cabin`
           : input.structureType === 'house'
-            ? `${baseLabel}'s House`
+            ? isVillage
+              ? `${baseLabel} Gaon Haveli`
+              : `${baseLabel}'s House`
             : `${baseLabel} Heights Tower`;
 
       const roofColor =
@@ -670,7 +1191,9 @@ export function spawnCitizenAndStructure(
 
       const wallColor =
         input.structureType === 'cabin'
-          ? '#b87d4b'
+          ? isVillage
+            ? '#dfc19d'
+            : '#b87d4b'
           : input.structureType === 'house'
             ? HOUSE_WALLS[h % HOUSE_WALLS.length]
             : TOWER_WALLS[h % TOWER_WALLS.length];
@@ -708,6 +1231,8 @@ export function spawnCitizenAndStructure(
     hasBankAccount: !job.isEvil,
     accountNumber: makeAccountNumber(h),
     bankBalance: defaultDeposit,
+    totalEarned: 0,
+    shiftsCompleted: 0,
     illness: input.illness || 'Healthy',
     isDead: false,
     causeOfDeath: null,
@@ -717,9 +1242,10 @@ export function spawnCitizenAndStructure(
     brain: createDefaultBrain(citizenId + displayName, job),
   };
 
+  const regionTag = PLOT_MAP[targetBuilding.plotId]?.region === 'village' ? 'Kisanpur Village' : 'Live City';
   const headline = job.isEvil
-    ? `CRIME WATCH: ${citizen.username} entered the city as a ${job.title}!`
-    : `NEW RESIDENT: ${citizen.username} (${job.title}) moved into ${targetBuilding.name}!`;
+    ? `CRIME WATCH: ${citizen.username} entered ${regionTag} as a ${job.title}!`
+    : `NEW RESIDENT: ${citizen.username} (${job.title}) moved into ${targetBuilding.name} (${regionTag})!`;
 
   return {
     ok: true,
@@ -727,10 +1253,343 @@ export function spawnCitizenAndStructure(
       ...state,
       buildings: nextBuildings,
       citizens: [...state.citizens, citizen],
-      newsFeed: pushNews(state.newsFeed, headline, job.isEvil ? 'CRIME' : 'CITY', now),
+      newsFeed: pushNews(
+        state.newsFeed,
+        headline,
+        job.isEvil ? 'CRIME' : regionTag === 'Kisanpur Village' ? 'VILLAGE' : 'CITY',
+        now
+      ),
     },
     citizen,
     building: targetBuilding,
+  };
+}
+
+export function spawnRandomCitizensBatch(
+  state: CityState,
+  count = 5,
+  preferRegion?: 'city' | 'village',
+  now = Date.now()
+): { state: CityState; spawnedCount: number } {
+  let curr = state;
+  let spawned = 0;
+  for (let i = 0; i < count; i++) {
+    const seed = now + i * 7919 + curr.citizens.length * 131;
+    const isFemale = seed % 2 === 1;
+    const namePool = isFemale ? RANDOM_FIRST_NAMES_F : RANDOM_FIRST_NAMES_M;
+    const baseName = namePool[seed % namePool.length];
+    const suffix = (curr.citizens.length + i + 1).toString();
+    const username = `@${baseName}${suffix}`;
+    const regionChoice: 'city' | 'village' =
+      preferRegion ?? (i % 2 === 0 ? 'village' : 'city');
+    const candidateJobs =
+      regionChoice === 'village'
+        ? JOBS.filter((j) => isAgriculturalJob(j.id) || j.category === 'Small Business & Street Vendors')
+        : JOBS;
+    const job = candidateJobs[seed % candidateJobs.length] ?? JOBS[0];
+    const structureType: Exclude<StructureType, 'mansion'> =
+      regionChoice === 'village'
+        ? seed % 3 === 0
+          ? 'house'
+          : 'cabin'
+        : seed % 3 === 0
+          ? 'tower'
+          : seed % 2 === 0
+            ? 'house'
+            : 'cabin';
+
+    const res = spawnCitizenAndStructure(
+      curr,
+      {
+        username,
+        gender: isFemale ? 'Female' : 'Male',
+        structureType,
+        plotId: 'auto',
+        jobId: job.id,
+        preferRegion: regionChoice,
+      },
+      now + i
+    );
+    if (res.ok) {
+      curr = res.state;
+      spawned++;
+    }
+  }
+  return { state: curr, spawnedCount: spawned };
+}
+
+export interface FreeWillDecision {
+  citizenId: string;
+  thought: string;
+  mood: BrainMood;
+  activity: string;
+  destination: BrainDestination;
+  actionKind: CitizenActionKind;
+  memory: string;
+  socialPost?: string | null;
+  replyToPostId?: string | null;
+  replyText?: string | null;
+  likePostId?: string | null;
+  locationTag?: string;
+}
+
+export function applyWorldFreeWillBatch(
+  state: CityState,
+  decisions: FreeWillDecision[],
+  now = Date.now()
+): CityState {
+  if (decisions.length === 0) return state;
+
+  const byId = new Map<string, FreeWillDecision>();
+  for (const d of decisions) byId.set(d.citizenId, d);
+
+  let nextSocial = [...state.socialFeed];
+  let nextNews = state.newsFeed;
+  let brainCount = 0;
+
+  const nextCitizens = state.citizens.map((c) => {
+    const d = byId.get(c.id);
+    if (!d || c.isDead) return c;
+    brainCount++;
+    const job = getJobById(c.jobId);
+
+    // Optional new CityGram post from citizen's free will
+    if (d.socialPost && d.socialPost.trim().length > 4) {
+      const post: SocialPost = {
+        id: `sp_${now}_${hashString(c.id + d.socialPost) % 99999}`,
+        authorId: c.id,
+        authorUsername: c.username,
+        authorDisplayName: c.displayName,
+        authorJobTitle: job.title,
+        authorMood: d.mood,
+        locationTag: d.locationTag || 'Live City & Kisanpur',
+        text: d.socialPost.trim().slice(0, 260),
+        likes: 1 + (hashString(d.socialPost) % 6),
+        likedByMayor: false,
+        comments: [],
+        timestamp: now,
+      };
+      nextSocial = [post, ...nextSocial].slice(0, 50);
+    }
+
+    // Optional AI reply to another citizen's CityGram post
+    if (d.replyToPostId && d.replyText && d.replyText.trim().length > 2) {
+      nextSocial = nextSocial.map((post) => {
+        if (post.id !== d.replyToPostId) return post;
+        if (post.comments.some((cm) => cm.authorId === c.id && cm.text === d.replyText)) {
+          return post;
+        }
+        return {
+          ...post,
+          likes: post.likes + 1,
+          comments: [
+            ...post.comments,
+            {
+              id: `sc_${now}_${hashString(c.id + post.id) % 99999}`,
+              authorId: c.id,
+              authorUsername: c.username,
+              authorJobTitle: job.title,
+              text: d.replyText!.trim().slice(0, 180),
+              timestamp: now,
+            },
+          ].slice(-12),
+        };
+      });
+    }
+
+    // Optional like
+    if (d.likePostId) {
+      nextSocial = nextSocial.map((post) =>
+        post.id === d.likePostId ? { ...post, likes: post.likes + 1 } : post
+      );
+    }
+
+    return {
+      ...c,
+      brain: {
+        ...c.brain,
+        mood: d.mood,
+        thought: d.thought,
+        activity: d.activity,
+        destination: d.destination,
+        actionKind: d.actionKind,
+        memories: [d.memory, ...c.brain.memories].slice(0, 8),
+        lastThoughtAt: now,
+      },
+    };
+  });
+
+  if (brainCount === 0) return state;
+
+  const first = decisions[0];
+  const firstCit = state.citizens.find((c) => c.id === first.citizenId);
+  if (firstCit) {
+    nextNews = pushNews(
+      nextNews,
+      `FREE WILL (${firstCit.username}): "${first.thought.slice(0, 88)}"`,
+      'AI',
+      now
+    );
+  }
+
+  return {
+    ...state,
+    aiBrainEvents: state.aiBrainEvents + brainCount,
+    citizens: nextCitizens,
+    socialFeed: nextSocial,
+    newsFeed: nextNews,
+  };
+}
+
+export function recordCitizenWorkIncome(
+  state: CityState,
+  citizenId: string,
+  amount: number,
+  workSummary: string,
+  isHarvest = false,
+  now = Date.now()
+): CityState {
+  const target = state.citizens.find((c) => c.id === citizenId);
+  if (!target || target.isDead || amount <= 0) return state;
+
+  const cleanAmt = Math.round(amount);
+  const nextCitizens = state.citizens.map((c) =>
+    c.id === citizenId
+      ? {
+          ...c,
+          bankBalance: c.bankBalance + cleanAmt,
+          totalEarned: c.totalEarned + cleanAmt,
+          shiftsCompleted: c.shiftsCompleted + 1,
+          brain: {
+            ...c.brain,
+            memories: [
+              `Earned ${formatRupees(cleanAmt)} from ${workSummary}.`,
+              ...c.brain.memories,
+            ].slice(0, 8),
+          },
+        }
+      : c
+  );
+
+  return {
+    ...state,
+    totalHarvests: isHarvest ? state.totalHarvests + 1 : state.totalHarvests,
+    citizens: nextCitizens,
+    newsFeed: isHarvest
+      ? pushNews(
+          state.newsFeed,
+          `KISAN HARVEST: ${target.username} harvested ${workSummary} and earned ${formatRupees(cleanAmt)}!`,
+          'VILLAGE',
+          now
+        )
+      : state.newsFeed,
+  };
+}
+
+export function recordTrainTripCompleted(
+  state: CityState,
+  citizenId: string,
+  stationName: string,
+  now = Date.now()
+): CityState {
+  const target = state.citizens.find((c) => c.id === citizenId);
+  if (!target || target.isDead) return state;
+  return {
+    ...state,
+    totalTrainTrips: state.totalTrainTrips + 1,
+    citizens: state.citizens.map((c) =>
+      c.id === citizenId
+        ? {
+            ...c,
+            brain: {
+              ...c.brain,
+              memories: [`Rode the Express Train to ${stationName}.`, ...c.brain.memories].slice(0, 8),
+            },
+          }
+        : c
+    ),
+    newsFeed: pushNews(
+      state.newsFeed,
+      `RAIL EXPRESS: ${target.username} arrived at ${stationName} by Intercity Train.`,
+      'CITY',
+      now
+    ),
+  };
+}
+
+export function createMayorSocialPost(
+  state: CityState,
+  text: string,
+  now = Date.now()
+): CityState {
+  const clean = text.trim().slice(0, 260);
+  if (!clean) return state;
+  const mayor = state.citizens.find((c) => c.isVip) ?? state.citizens[0];
+  const post: SocialPost = {
+    id: `sp_mayor_${now}_${hashString(clean) % 9999}`,
+    authorId: mayor?.id ?? 'c_pankaj_vip',
+    authorUsername: mayor?.username ?? '@pankaj_tiwari.0',
+    authorDisplayName: mayor?.displayName ?? 'Pankaj Tiwari',
+    authorJobTitle: 'City Founder & Mayor',
+    authorMood: 'Excited',
+    locationTag: 'Tiwari Grand Mansion (Official Broadcast)',
+    text: clean,
+    likes: 1,
+    likedByMayor: true,
+    comments: [],
+    timestamp: now,
+  };
+  return {
+    ...state,
+    socialFeed: [post, ...state.socialFeed].slice(0, 50),
+    newsFeed: pushNews(state.newsFeed, `CITYGRAM VIP: ${post.authorUsername} posted: "${clean.slice(0, 72)}"`, 'VIP', now),
+  };
+}
+
+export function toggleLikeSocialPost(state: CityState, postId: string): CityState {
+  return {
+    ...state,
+    socialFeed: state.socialFeed.map((p) => {
+      if (p.id !== postId) return p;
+      const nextLiked = !p.likedByMayor;
+      return {
+        ...p,
+        likedByMayor: nextLiked,
+        likes: Math.max(0, p.likes + (nextLiked ? 1 : -1)),
+      };
+    }),
+  };
+}
+
+export function addMayorCommentToPost(
+  state: CityState,
+  postId: string,
+  text: string,
+  now = Date.now()
+): CityState {
+  const clean = text.trim().slice(0, 180);
+  if (!clean) return state;
+  const mayor = state.citizens.find((c) => c.isVip);
+  return {
+    ...state,
+    socialFeed: state.socialFeed.map((p) =>
+      p.id === postId
+        ? {
+            ...p,
+            comments: [
+              ...p.comments,
+              {
+                id: `sc_mayor_${now}_${hashString(clean) % 9999}`,
+                authorId: mayor?.id ?? 'c_pankaj_vip',
+                authorUsername: mayor?.username ?? '@pankaj_tiwari.0',
+                authorJobTitle: 'City Founder & Mayor',
+                text: clean,
+                timestamp: now,
+              },
+            ].slice(-12),
+          }
+        : p
+    ),
   };
 }
 
@@ -757,7 +1616,9 @@ export function assignJobToCitizen(
             jobId: validJob.id,
             brain: {
               ...c.brain,
-              memories: [`Switched career to ${validJob.title}.`, ...c.brain.memories].slice(0, 6),
+              destination: isAgriculturalJob(validJob.id) ? 'farmlands' : 'work',
+              actionKind: isAgriculturalJob(validJob.id) ? 'farming' : 'working',
+              memories: [`Switched career to ${validJob.title}.`, ...c.brain.memories].slice(0, 8),
             },
           }
         : c
@@ -861,7 +1722,7 @@ export function reviveCitizen(
               ...c.brain,
               mood: 'Grateful',
               thought: 'Grateful for a second chance at life in Live City!',
-              memories: ['Revived at City General Hospital.', ...c.brain.memories].slice(0, 6),
+              memories: ['Revived at City General Hospital.', ...c.brain.memories].slice(0, 8),
             },
           }
         : c
@@ -878,36 +1739,30 @@ export function applyCitizenBrainThought(
     mood: BrainMood;
     activity: string;
     destination: BrainDestination;
+    actionKind?: CitizenActionKind;
     memory: string;
+    socialPost?: string | null;
+    locationTag?: string;
   },
   now = Date.now()
 ): CityState {
-  const target = state.citizens.find((c) => c.id === citizenId);
-  if (!target || target.isDead) return state;
-
-  const headline = `AI BRAIN (${target.username}): "${decision.thought.slice(0, 96)}"`;
-
-  return {
-    ...state,
-    aiBrainEvents: state.aiBrainEvents + 1,
-    citizens: state.citizens.map((c) =>
-      c.id === citizenId
-        ? {
-            ...c,
-            brain: {
-              ...c.brain,
-              mood: decision.mood,
-              thought: decision.thought,
-              activity: decision.activity,
-              destination: decision.destination,
-              memories: [decision.memory, ...c.brain.memories].slice(0, 6),
-              lastThoughtAt: now,
-            },
-          }
-        : c
-    ),
-    newsFeed: pushNews(state.newsFeed, headline, 'AI', now),
-  };
+  return applyWorldFreeWillBatch(
+    state,
+    [
+      {
+        citizenId,
+        thought: decision.thought,
+        mood: decision.mood,
+        activity: decision.activity,
+        destination: decision.destination,
+        actionKind: decision.actionKind ?? 'working',
+        memory: decision.memory,
+        socialPost: decision.socialPost,
+        locationTag: decision.locationTag,
+      },
+    ],
+    now
+  );
 }
 
 export function applyCitizenBrainChat(
@@ -939,7 +1794,7 @@ export function applyCitizenBrainChat(
               thought: result.reply,
               activity: result.activity,
               destination: result.destination,
-              memories: [result.memory, ...c.brain.memories].slice(0, 6),
+              memories: [result.memory, ...c.brain.memories].slice(0, 8),
               chatHistory: [
                 ...c.brain.chatHistory,
                 { role: 'mayor' as const, text: userMessage, timestamp: now },
@@ -1010,7 +1865,7 @@ export function distributeCityBonus(
         brain: {
           ...c.brain,
           mood: 'Grateful' as BrainMood,
-          memories: [`Received ${formatRupees(amountPerCitizen)} Mayor bonus!`, ...c.brain.memories].slice(0, 6),
+          memories: [`Received ${formatRupees(amountPerCitizen)} Mayor bonus!`, ...c.brain.memories].slice(0, 8),
         },
       };
     }
@@ -1040,7 +1895,7 @@ export function runMassHealthCamp(state: CityState, now = Date.now()): CityState
         brain: {
           ...c.brain,
           mood: 'Happy' as BrainMood,
-          memories: ['Healed at Mayor’s Free Medical Camp.', ...c.brain.memories].slice(0, 6),
+          memories: ['Healed at Mayor’s Free Medical Camp.', ...c.brain.memories].slice(0, 8),
         },
       };
     }
@@ -1072,13 +1927,13 @@ export function celebrateCityFestival(state: CityState, now = Date.now()): CityS
             brain: {
               ...c.brain,
               mood: 'Excited' as BrainMood,
-              thought: 'What a grand City Utsav celebration across Live City!',
+              thought: 'What a grand City & Kisanpur Utsav celebration!',
             },
           }
     ),
     newsFeed: pushNews(
       state.newsFeed,
-      'GRAND CITY UTSAV: Mayor launched a city-wide festival with confetti & music!',
+      'GRAND WORLD UTSAV: Mayor launched a festival across Live City & Kisanpur Village!',
       'VIP',
       now
     ),
@@ -1117,10 +1972,10 @@ export function setCityWeather(
   if (state.weather === weather) return state;
   const label =
     weather === 'rain'
-      ? 'Gentle monsoon rain showers have begun across Live City!'
+      ? 'Gentle monsoon rain showers are nourishing Kisanpur crops and Live City!'
       : weather === 'leaves'
-        ? 'Golden autumn leaves are drifting across the avenues!'
-        : 'Clear skies have returned across Live City.';
+        ? 'Golden autumn leaves are drifting across Shahar avenues and Gaon farms!'
+        : 'Clear skies have returned across Live City & Kisanpur.';
   return {
     ...state,
     weather,
@@ -1212,7 +2067,9 @@ export type CitizenHealthFilter =
   | 'deceased'
   | 'cremated'
   | 'vip'
-  | 'no_bank';
+  | 'no_bank'
+  | 'village'
+  | 'city';
 
 export function filterCitizens(
   citizens: CitizenRecord[],
@@ -1220,15 +2077,21 @@ export function filterCitizens(
     query?: string;
     jobCategory?: string;
     healthStatus?: CitizenHealthFilter;
+    buildings?: BuildingRecord[];
   }
 ): CitizenRecord[] {
   const q = (opts.query ?? '').trim().toLowerCase();
   const cat = opts.jobCategory ?? 'All';
   const status = opts.healthStatus ?? 'all';
+  const bMap = new Map<string, BuildingRecord>();
+  for (const b of opts.buildings ?? []) bMap.set(b.id, b);
 
   return citizens.filter((c) => {
     const job = getJobById(c.jobId);
     if (cat !== 'All' && job.category !== cat) return false;
+
+    const b = bMap.get(c.buildingId);
+    const region = b ? PLOT_MAP[b.plotId]?.region ?? 'city' : 'city';
 
     if (status === 'healthy' && (c.isDead || c.illness !== 'Healthy')) return false;
     if (status === 'sick' && (c.isDead || c.illness === 'Healthy')) return false;
@@ -1236,6 +2099,8 @@ export function filterCitizens(
     if (status === 'cremated' && !(c.isDead && c.isCremated)) return false;
     if (status === 'vip' && !c.isVip) return false;
     if (status === 'no_bank' && c.hasBankAccount) return false;
+    if (status === 'village' && region !== 'village') return false;
+    if (status === 'city' && region !== 'city') return false;
 
     if (!q) return true;
     return (
@@ -1313,6 +2178,8 @@ export function parseCityState(raw: string): { ok: true; state: CityState } | { 
           hasBankAccount: typeof c.hasBankAccount === 'boolean' ? c.hasBankAccount : true,
           accountNumber: typeof c.accountNumber === 'string' ? c.accountNumber : makeAccountNumber(h),
           bankBalance: typeof c.bankBalance === 'number' ? Math.max(0, c.bankBalance) : 25000,
+          totalEarned: typeof c.totalEarned === 'number' ? Math.max(0, c.totalEarned) : 0,
+          shiftsCompleted: typeof c.shiftsCompleted === 'number' ? Math.max(0, c.shiftsCompleted) : 0,
           illness: typeof c.illness === 'string' ? c.illness : 'Healthy',
           isDead: Boolean(c.isDead),
           causeOfDeath: typeof c.causeOfDeath === 'string' ? (c.causeOfDeath as DeathCause) : null,
@@ -1326,7 +2193,8 @@ export function parseCityState(raw: string): { ok: true; state: CityState } | { 
             thought: typeof rawBrain.thought === 'string' ? rawBrain.thought : defaultBrain.thought,
             activity: typeof rawBrain.activity === 'string' ? rawBrain.activity : defaultBrain.activity,
             destination: typeof rawBrain.destination === 'string' ? rawBrain.destination : defaultBrain.destination,
-            memories: Array.isArray(rawBrain.memories) ? rawBrain.memories.slice(0, 6) : defaultBrain.memories,
+            actionKind: typeof rawBrain.actionKind === 'string' ? rawBrain.actionKind : defaultBrain.actionKind,
+            memories: Array.isArray(rawBrain.memories) ? rawBrain.memories.slice(0, 8) : defaultBrain.memories,
             chatHistory: Array.isArray(rawBrain.chatHistory) ? rawBrain.chatHistory.slice(-12) : [],
             lastThoughtAt: typeof rawBrain.lastThoughtAt === 'number' ? rawBrain.lastThoughtAt : null,
           },
@@ -1341,6 +2209,12 @@ export function parseCityState(raw: string): { ok: true; state: CityState } | { 
             Boolean(n && typeof (n as NewsBroadcast).headline === 'string')
         )
       : createInitialCityState().newsFeed;
+    const socialFeed: SocialPost[] = Array.isArray(parsed.socialFeed)
+      ? parsed.socialFeed.filter(
+          (p: unknown): p is SocialPost =>
+            Boolean(p && typeof (p as SocialPost).text === 'string')
+        )
+      : createInitialCityState().socialFeed;
     const cremationLog: CremationRecord[] = Array.isArray(parsed.cremationLog)
       ? parsed.cremationLog.filter(
           (r: unknown): r is CremationRecord =>
@@ -1351,16 +2225,19 @@ export function parseCityState(raw: string): { ok: true; state: CityState } | { 
     return {
       ok: true,
       state: {
-        version: 3,
+        version: 4,
         buildings,
         citizens,
         isNight: Boolean(parsed.isNight),
         weather,
         newsFeed,
+        socialFeed,
         cremationLog,
         aiBrainEvents: typeof parsed.aiBrainEvents === 'number' ? parsed.aiBrainEvents : 0,
         healsCount: typeof parsed.healsCount === 'number' ? parsed.healsCount : 0,
         festivalCount: typeof parsed.festivalCount === 'number' ? parsed.festivalCount : 0,
+        totalHarvests: typeof parsed.totalHarvests === 'number' ? parsed.totalHarvests : 0,
+        totalTrainTrips: typeof parsed.totalTrainTrips === 'number' ? parsed.totalTrainTrips : 0,
       },
     };
   } catch {

@@ -524,7 +524,7 @@ export function buildLandmarkMesh(
       w.position.set(wx, 1.4, 2.35);
       g.add(w);
     }
-  } else {
+  } else if (id === 'cremation_ground') {
     // Shanti Dham Cremation Ground (Moksha Ghat)
     const sandstone = new THREE.MeshStandardMaterial({ color: 0xe7c59c, roughness: 0.78 });
     const saffron = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.62 });
@@ -618,6 +618,192 @@ export function buildLandmarkMesh(
       g.add(urn);
     }
     g.add(bellStand, bell, urnShelf);
+  } else if (id === 'city_station' || id === 'village_station') {
+    const isCity = id === 'city_station';
+    const platMat = new THREE.MeshStandardMaterial({ color: isCity ? 0xcbd5e1 : 0xd6c7b2, roughness: 0.85 });
+    const wallMat = new THREE.MeshStandardMaterial({ color: isCity ? 0xf8fafc : 0xfef3c7, roughness: 0.72 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: isCity ? 0x1d4ed8 : 0xc2410c, roughness: 0.55 });
+    const accentMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.5 });
+
+    // Raised passenger boarding platform along the railway track
+    const platform = new THREE.Mesh(new THREE.BoxGeometry(15.5, 0.9, 5.4), platMat);
+    platform.position.set(0, 0.45, 2.2);
+    platform.receiveShadow = true;
+    g.add(platform);
+
+    // Yellow tactile safety strip along platform edge
+    const safetyEdge = new THREE.Mesh(new THREE.BoxGeometry(15.3, 0.06, 0.36), accentMat);
+    safetyEdge.position.set(0, 0.93, 4.65);
+    g.add(safetyEdge);
+
+    // Main station building behind platform
+    const hall = new THREE.Mesh(new THREE.BoxGeometry(isCity ? 12.2 : 9.2, isCity ? 4.2 : 3.2, 4.4), wallMat);
+    hall.position.set(0, isCity ? 2.1 : 1.6, -2.1);
+    hall.castShadow = true;
+    hall.receiveShadow = true;
+    g.add(hall);
+
+    // Platform roof canopy & columns
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(14.8, 0.32, 4.6), roofMat);
+    canopy.position.set(0, isCity ? 4.45 : 3.55, 1.8);
+    canopy.castShadow = true;
+    g.add(canopy);
+
+    for (const px of [-6.0, -2.0, 2.0, 6.0]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, isCity ? 3.5 : 2.7, 8), metalMat);
+      col.position.set(px, isCity ? 2.65 : 2.2, 3.6);
+      g.add(col);
+    }
+
+    // Iconic Indian Railways Yellow-and-Black Station Board
+    const boardTex = createSignboardTexture(
+      isCity ? 'LIVE CITY JN' : 'KISANPUR JN',
+      isCity ? 'CENTRAL EXPRESS TERMINAL' : 'GAON FARMERS RAIL STOP',
+      '#facc15',
+      '#0f172a',
+      '#1e293b'
+    );
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(6.8, 1.35, 0.25),
+      new THREE.MeshBasicMaterial({ map: boardTex })
+    );
+    board.position.set(0, isCity ? 5.3 : 4.35, 4.05);
+    g.add(board);
+
+    // Waiting benches & glowing windows
+    const benchMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78 });
+    for (const bx of [-4.2, 0, 4.2]) {
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.45, 0.65), benchMat);
+      bench.position.set(bx, 1.12, 1.8);
+      g.add(bench);
+    }
+    for (const wx of [-3.6, 0, 3.6]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.15, 0.16), winMat);
+      win.position.set(wx, 2.2, 0.15);
+      g.add(win);
+    }
+
+    // Railway Signal Light Mast (Green/Amber)
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.14, 5.2, 6), metalMat);
+    mast.position.set(7.2, 2.6, 4.2);
+    const sigBox = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.1, 0.45), metalMat);
+    sigBox.position.set(7.2, 4.8, 4.2);
+    const sigGreen = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0x22c55e })
+    );
+    sigGreen.position.set(7.2, 4.55, 4.46);
+    g.add(mast, sigBox, sigGreen);
+  } else if (id === 'village_chaupal') {
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xd6b88e, roughness: 0.88 });
+    const terracotta = new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.75 });
+    const barkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.82 });
+
+    // Raised Octagonal Sandstone Chaupal Platform
+    const terrace = new THREE.Mesh(new THREE.CylinderGeometry(5.6, 6.0, 0.75, 8), stoneMat);
+    terrace.position.y = 0.375;
+    terrace.receiveShadow = true;
+    g.add(terrace);
+
+    // Giant Sacred Banyan Tree in the middle of Gram Chaupal
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.15, 3.8, 8), barkMat);
+    trunk.position.y = 2.5;
+    trunk.castShadow = true;
+    g.add(trunk);
+
+    const canopyOffsets: [number, number, number, number][] = [
+      [0, 5.1, 0, 2.8],
+      [-2.1, 4.6, 1.2, 1.9],
+      [2.1, 4.7, -1.0, 2.0],
+      [0.6, 4.5, 2.1, 1.7],
+      [-1.3, 4.8, -1.9, 1.8],
+    ];
+    for (const [cx, cy, cz, cr] of canopyOffsets) {
+      const c = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 0), leafMat);
+      c.position.set(cx, cy, cz);
+      c.castShadow = true;
+      g.add(c);
+    }
+
+    // Traditional Village Stone Well beside Chaupal
+    const wellWall = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 1.2, 10), terracotta);
+    wellWall.position.set(-4.6, 0.6, 3.2);
+    const wellWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.95, 0.95, 0.1, 10),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.15 })
+    );
+    wellWater.position.set(-4.6, 1.05, 3.2);
+    g.add(wellWall, wellWater);
+
+    // Panchayat Signboard
+    const signTex = createSignboardTexture('KISANPUR CHAUPAL', 'GRAM PANCHAYAT · GAON SQUARE', '#7c2d12', '#fef08a', '#f97316');
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(5.2, 1.25, 0.22),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    sign.position.set(0, 2.6, 5.2);
+    g.add(sign);
+
+    // Warm Village Bonfire Pit
+    const fire = new THREE.Mesh(
+      new THREE.ConeGeometry(0.45, 0.95, 6),
+      new THREE.MeshBasicMaterial({ color: 0xf97316 })
+    );
+    fire.position.set(3.4, 1.15, 2.6);
+    g.add(fire);
+  } else if (id === 'kisan_mandi') {
+    const floorMat = new THREE.MeshStandardMaterial({ color: 0xc2b280, roughness: 0.9 });
+    const shedMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.6 });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.85 });
+    const sackMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.88 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.75, roughness: 0.25 });
+
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(11.6, 0.45, 8.2), floorMat);
+    pad.position.y = 0.225;
+    pad.receiveShadow = true;
+    g.add(pad);
+
+    for (const [px, pz] of [
+      [-4.8, -3.2],
+      [0, -3.2],
+      [4.8, -3.2],
+      [-4.8, 2.8],
+      [4.8, 2.8],
+    ]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.6, 6), woodMat);
+      post.position.set(px, 2.0, pz);
+      g.add(post);
+    }
+
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.32, 7.2), shedMat);
+    roof.position.set(0, 3.9, -0.2);
+    roof.castShadow = true;
+    g.add(roof);
+
+    // Stacked Golden Wheat Sacks
+    for (let i = 0; i < 6; i++) {
+      const sack = new THREE.Mesh(new THREE.SphereGeometry(0.52, 8, 6), sackMat);
+      sack.scale.set(1.2, 0.78, 0.95);
+      sack.position.set(-3.2 + (i % 3) * 1.15, 0.8 + Math.floor(i / 3) * 0.65, -0.8);
+      g.add(sack);
+    }
+
+    // Shiny Village Dairy Milk Cans
+    for (let i = 0; i < 4; i++) {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 0.85, 10), steelMat);
+      can.position.set(2.0 + i * 0.72, 0.86, 0.8);
+      g.add(can);
+    }
+
+    const signTex = createSignboardTexture('KISAN MANDI', 'GRAIN MARKET & DAIRY CO-OP', '#14532d', '#fef08a', '#22c55e');
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(6.0, 1.35, 0.25),
+      new THREE.MeshBasicMaterial({ map: signTex })
+    );
+    sign.position.set(0, 4.75, 3.4);
+    g.add(sign);
   }
 
   return g;
@@ -1796,4 +1982,117 @@ export function buildBoatMesh(hullHex: number): THREE.Group {
   g.add(hull, seat, sail);
   return g;
 }
+
+export function buildTractorMesh(colorHex = 0xdc2626): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.45 });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.88 });
+  const cropMat = new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.85 });
+
+  // Engine hood + rear cab
+  const hood = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.85, 1.85), bodyMat);
+  hood.position.set(0, 0.95, 0.75);
+  hood.castShadow = true;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.95, 1.05), bodyMat);
+  seat.position.set(0, 1.15, -0.55);
+  const exhaust = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.9, 6), tireMat);
+  exhaust.position.set(0.48, 1.65, 1.25);
+  g.add(hood, seat, exhaust);
+
+  // Big rear wheels + small front wheels
+  const bigW = new THREE.CylinderGeometry(0.62, 0.62, 0.34, 12);
+  bigW.rotateZ(Math.PI / 2);
+  const smallW = new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10);
+  smallW.rotateZ(Math.PI / 2);
+  for (const sx of [-0.72, 0.72]) {
+    const rw = new THREE.Mesh(bigW, tireMat);
+    rw.position.set(sx, 0.62, -0.55);
+    const fw = new THREE.Mesh(smallW, tireMat);
+    fw.position.set(sx * 0.85, 0.32, 1.35);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.38, 8).rotateZ(Math.PI / 2), rimMat);
+    hub.position.set(sx, 0.62, -0.55);
+    g.add(rw, fw, hub);
+  }
+
+  // Attached harvest trolley loaded with golden wheat
+  const trolley = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.78, 2.55), woodMat);
+  trolley.position.set(0, 0.85, -2.85);
+  const load = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.45, 2.3), cropMat);
+  load.position.set(0, 1.38, -2.85);
+  for (const sx of [-0.9, 0.9]) {
+    const tw = new THREE.Mesh(smallW, tireMat);
+    tw.position.set(sx, 0.32, -2.85);
+    g.add(tw);
+  }
+  g.add(trolley, load);
+  return g;
+}
+
+export function buildCowMesh(brown = false): THREE.Group {
+  const g = new THREE.Group();
+  const coatMat = new THREE.MeshStandardMaterial({ color: brown ? 0x92400e : 0xf8fafc, roughness: 0.85 });
+  const spotMat = new THREE.MeshStandardMaterial({ color: 0x3f2e21, roughness: 0.9 });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.68, 1.45), coatMat);
+  body.position.set(0, 0.78, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.55), coatMat);
+  head.position.set(0, 1.0, 0.88);
+  const spot = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.34, 0.55), spotMat);
+  spot.position.set(0, 0.85, -0.1);
+  for (const [lx, lz] of [[-0.25, 0.52], [0.25, 0.52], [-0.25, -0.52], [0.25, -0.52]]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.14), coatMat);
+    leg.position.set(lx, 0.26, lz);
+    g.add(leg);
+  }
+  g.add(body, head, spot);
+  return g;
+}
+
+export function buildWindmillMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+  const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.62, 11.5, 8), towerMat);
+  tower.position.y = 5.75;
+  const hub = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 8), towerMat);
+  hub.position.set(0, 11.5, 0.4);
+  const rotor = new THREE.Group();
+  rotor.name = 'windmill_rotor';
+  rotor.position.set(0, 11.5, 0.55);
+  for (let i = 0; i < 3; i++) {
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.4, 0.08), bladeMat);
+    blade.position.y = 2.2;
+    const arm = new THREE.Group();
+    arm.rotation.z = (i * Math.PI * 2) / 3;
+    arm.add(blade);
+    rotor.add(arm);
+  }
+  g.add(tower, hub, rotor);
+  return g;
+}
+
+export function buildTollArchMesh(): THREE.Group {
+  const g = new THREE.Group();
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 });
+  for (const pz of [-4.6, 4.6]) {
+    const p = new THREE.Mesh(new THREE.BoxGeometry(1.2, 5.4, 1.2), pillarMat);
+    p.position.set(0, 2.7, pz);
+    g.add(p);
+  }
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.15, 10.6), accentMat);
+  beam.position.set(0, 5.5, 0);
+  const signTex = createSignboardTexture('NH-1 EXPRESSWAY', 'LIVE CITY (SHAHAR)  ↔  KISANPUR GAON', '#0f172a', '#fde047', '#38bdf8');
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 1.45, 7.6),
+    new THREE.MeshBasicMaterial({ map: signTex })
+  );
+  sign.position.set(0.82, 5.55, 0);
+  const signBack = sign.clone();
+  signBack.position.x = -0.82;
+  g.add(beam, sign, signBack);
+  return g;
+}
+
 

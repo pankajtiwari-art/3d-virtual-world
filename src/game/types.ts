@@ -6,13 +6,21 @@ export type SimSpeed = 0 | 1 | 2;
 
 export type WeatherMode = 'clear' | 'rain' | 'leaves';
 
+export type FollowCameraMode = 'iso' | 'close' | 'orbit';
+
+export type WorldRegion = 'city' | 'highway' | 'village' | 'farmland' | 'train';
+
 export type LandmarkId =
   | 'police_station'
   | 'hospital'
   | 'bank'
   | 'media_house'
   | 'mansion'
-  | 'cremation_ground';
+  | 'cremation_ground'
+  | 'city_station'
+  | 'village_station'
+  | 'village_chaupal'
+  | 'kisan_mandi';
 
 export type BrainMood =
   | 'Happy'
@@ -34,7 +42,22 @@ export type BrainDestination =
   | 'media_house'
   | 'mansion'
   | 'cremation_ground'
-  | 'avenue';
+  | 'avenue'
+  | 'city_station'
+  | 'village_station'
+  | 'village_chaupal'
+  | 'kisan_mandi'
+  | 'farmlands';
+
+export type CitizenActionKind =
+  | 'working'
+  | 'farming'
+  | 'commuting_train'
+  | 'socializing'
+  | 'shopping'
+  | 'resting'
+  | 'patrolling'
+  | 'roaming';
 
 export interface CitizenChatEntry {
   role: 'mayor' | 'citizen';
@@ -48,9 +71,34 @@ export interface CitizenBrainState {
   thought: string;
   activity: string;
   destination: BrainDestination;
+  actionKind: CitizenActionKind;
   memories: string[];
   chatHistory: CitizenChatEntry[];
   lastThoughtAt: number | null;
+}
+
+export interface SocialComment {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  authorJobTitle: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName?: string;
+  authorJobTitle: string;
+  authorMood: BrainMood;
+  locationTag: string;
+  text: string;
+  likes: number;
+  likedByMayor: boolean;
+  comments: SocialComment[];
+  timestamp: number;
 }
 
 export type JobCategory =
@@ -112,7 +160,21 @@ export interface PlotDefinition {
   facingAngle: number;
   workX: number;
   workZ: number;
-  zone: 'Residential' | 'Market' | 'Riverside' | 'Central' | 'Estate';
+  zone: 'Residential' | 'Market' | 'Riverside' | 'Central' | 'Estate' | 'Village';
+  region: 'city' | 'village';
+}
+
+export interface FarmlandDefinition {
+  id: string;
+  name: string;
+  cropType: 'wheat' | 'paddy' | 'mustard' | 'sugarcane' | 'vegetables' | 'pasture';
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  workX: number;
+  workZ: number;
+  yieldPerHarvest: number;
 }
 
 export interface BuildingRecord {
@@ -148,10 +210,12 @@ export interface CitizenRecord {
   skinTone: string;
   hairColor: string;
   createdAt: number;
-  // Financial & Health & Life State
+  // Financial & Work & Health & Life State
   hasBankAccount: boolean;
   accountNumber: string;
   bankBalance: number;
+  totalEarned: number;
+  shiftsCompleted: number;
   illness: string; // 'Healthy' or specific illness/bimari
   isDead: boolean;
   causeOfDeath: DeathCause | null;
@@ -175,7 +239,7 @@ export interface CremationRecord {
 export interface NewsBroadcast {
   id: string;
   headline: string;
-  category: 'BREAKING' | 'CRIME' | 'BANK' | 'CITY' | 'WEATHER' | 'VIP' | 'AI';
+  category: 'BREAKING' | 'CRIME' | 'BANK' | 'CITY' | 'WEATHER' | 'VIP' | 'AI' | 'VILLAGE';
   timestamp: number;
 }
 
@@ -183,8 +247,26 @@ export interface CitizenLiveTelemetry {
   citizenId: string;
   activity: string;
   zone: string;
+  region: WorldRegion;
   x: number;
   z: number;
+  workProgress: number; // 0..100
+  onTrain: boolean;
+}
+
+export type TrainPhase =
+  | 'moving_to_village'
+  | 'boarding_village'
+  | 'moving_to_city'
+  | 'boarding_city';
+
+export interface TrainTelemetry {
+  phase: TrainPhase;
+  stationName: string;
+  nextStationName: string;
+  passengersOnboard: number;
+  passengerNames: string[];
+  dwellRemaining: number;
 }
 
 export type AmbulancePhase =
@@ -208,10 +290,13 @@ export interface CityState {
   isNight: boolean;
   weather: WeatherMode;
   newsFeed: NewsBroadcast[];
+  socialFeed: SocialPost[];
   cremationLog: CremationRecord[];
   aiBrainEvents: number;
   healsCount: number;
   festivalCount: number;
+  totalHarvests: number;
+  totalTrainTrips: number;
 }
 
 export interface CityStats {
@@ -221,6 +306,8 @@ export interface CityStats {
   towers: number;
   mansions: number;
   population: number;
+  cityPopulation: number;
+  villagePopulation: number;
   aliveCount: number;
   deadCount: number;
   crematedCount: number;
@@ -231,6 +318,9 @@ export interface CityStats {
   totalBankDeposits: number;
   bankAccountHolders: number;
   aiBrainEvents: number;
+  socialPostsCount: number;
+  totalHarvests: number;
+  totalTrainTrips: number;
 }
 
 export type InspectorSelection =

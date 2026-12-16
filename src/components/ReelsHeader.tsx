@@ -1,34 +1,53 @@
 import React from 'react';
-import { Music, SlidersHorizontal, Video, VideoOff, Volume2, VolumeX } from 'lucide-react';
+import {
+  Building2,
+  Crown,
+  Music,
+  SlidersHorizontal,
+  Sparkles,
+  TrainFront,
+  Trees,
+  Video,
+  VideoOff,
+  Volume2,
+  VolumeX,
+  Wheat,
+} from 'lucide-react';
 import { CityStats } from '../game/types';
 
 interface ReelsHeaderProps {
   stats: CityStats;
   recordMode: boolean;
   adminOpen: boolean;
+  cityGramOpen: boolean;
   sfxEnabled: boolean;
   bgmEnabled: boolean;
   onToggleRecordMode: () => void;
   onToggleAdmin: () => void;
+  onToggleCityGram: () => void;
   onToggleSfx: () => void;
   onToggleBgm: () => void;
+  onTeleportRegion: (region: 'city' | 'mansion' | 'village' | 'farmlands' | 'train') => void;
 }
 
 export const ReelsHeader: React.FC<ReelsHeaderProps> = ({
   stats,
   recordMode,
   adminOpen,
+  cityGramOpen,
   sfxEnabled,
   bgmEnabled,
   onToggleRecordMode,
   onToggleAdmin,
+  onToggleCityGram,
   onToggleSfx,
   onToggleBgm,
+  onTeleportRegion,
 }) => {
   return (
     <>
       {/* Top Center Floating Reels Overlay Header — symmetrical on both 9:16 Mobile & Desktop */}
-      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex justify-center px-3 pt-3 sm:pt-4">
+      <header className="pointer-events-none fixed top-0 left-0 right-0 z-30 flex flex-col items-center px-3 pt-3 sm:pt-4 gap-1.5">
         <div
           data-testid="reels-header"
           className="pointer-events-auto flex flex-col items-center rounded-xl border border-slate-700/80 bg-slate-950/90 px-4 py-2 sm:px-6 sm:py-2.5 shadow-xl max-w-[calc(100vw-24px)]"
@@ -83,12 +102,86 @@ export const ReelsHeader: React.FC<ReelsHeaderProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Compact Region Teleport Strip (Desktop & Mobile scrollable, hidden in Record Mode) */}
+        {!recordMode && (
+          <nav
+            aria-label="World Region Teleport"
+            data-testid="region-teleport-bar"
+            className="pointer-events-auto flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-950/88 px-1.5 py-1 shadow-lg max-w-[calc(100vw-24px)] overflow-x-auto"
+          >
+            <button
+              type="button"
+              onClick={() => onTeleportRegion('city')}
+              data-testid="teleport-city"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] sm:text-[11px] font-bold text-sky-200 hover:bg-sky-500/20 whitespace-nowrap cursor-pointer"
+            >
+              <Building2 className="w-3 h-3 text-sky-400" />
+              <span>City ({stats.cityPopulation})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTeleportRegion('mansion')}
+              data-testid="teleport-mansion"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] sm:text-[11px] font-bold text-amber-200 hover:bg-amber-500/20 whitespace-nowrap cursor-pointer"
+            >
+              <Crown className="w-3 h-3 text-amber-400" />
+              <span>Mansion</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTeleportRegion('village')}
+              data-testid="teleport-village"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] sm:text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/20 whitespace-nowrap cursor-pointer"
+            >
+              <Trees className="w-3 h-3 text-emerald-400" />
+              <span>Kisanpur ({stats.villagePopulation})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTeleportRegion('farmlands')}
+              data-testid="teleport-farmlands"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] sm:text-[11px] font-bold text-lime-200 hover:bg-lime-500/20 whitespace-nowrap cursor-pointer"
+            >
+              <Wheat className="w-3 h-3 text-lime-400" />
+              <span>Farms</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTeleportRegion('train')}
+              data-testid="teleport-train"
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] sm:text-[11px] font-bold text-rose-200 hover:bg-rose-500/20 whitespace-nowrap cursor-pointer"
+            >
+              <TrainFront className="w-3 h-3 text-rose-400" />
+              <span>Express</span>
+            </button>
+          </nav>
+        )}
       </header>
 
       {/* Corner Utility Controls: Top-Right on Desktop, Bottom-Right on Mobile (zero clipping!) */}
       <div className="pointer-events-auto fixed bottom-4 right-3 sm:top-4 sm:bottom-auto sm:right-5 z-30 flex items-center gap-1.5 sm:gap-2">
         {!recordMode && (
           <>
+            <button
+              type="button"
+              onClick={onToggleCityGram}
+              aria-expanded={cityGramOpen}
+              aria-label="Open CityGram Social Feed"
+              data-testid="btn-toggle-citygram"
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-lg ${
+                cityGramOpen
+                  ? 'border-fuchsia-400 bg-fuchsia-600 text-white'
+                  : 'border-fuchsia-500/50 bg-slate-950/90 text-fuchsia-200 hover:bg-fuchsia-950/70'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">CityGram</span>
+              <span className="rounded bg-fuchsia-500/30 px-1 py-0.5 text-[10px] font-mono-num">
+                {stats.socialPostsCount}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={onToggleSfx}

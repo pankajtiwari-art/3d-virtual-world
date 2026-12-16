@@ -5,24 +5,41 @@ import { getJobById } from '../../data/jobs';
 import {
   CITY_LANDMARKS,
   CITY_PLOTS,
+  CITY_STATION_T,
+  FARMLANDS,
+  HIGHWAY_END_X,
+  HIGHWAY_MID_X,
+  HIGHWAY_START_X,
+  HIGHWAY_Z_COORDS,
   LANDMARK_MAP,
   LANE_OFFSET,
   PLOT_MAP,
   ROAD_COORDS,
   ROAD_WIDTH,
   SIDEWALK_RING_POINTS,
+  VILLAGE_STATION_T,
+  VILLAGE_WALK_POINTS,
+  VILLAGE_X_ROADS,
+  VILLAGE_Z_ROADS,
+  WORLD_CENTER_X,
+  WORLD_GROUND_SIZE,
   getRailwayPointAt,
+  getRegionAt,
   getZoneNameAt,
 } from '../cityLayout';
+import { isAgriculturalJob } from '../cityStore';
 import {
   AmbulancePhase,
   AmbulanceTelemetry,
   BrainDestination,
   CitizenLiveTelemetry,
   CityState,
+  FollowCameraMode,
   InspectorSelection,
   LandmarkId,
   SimSpeed,
+  TrainPhase,
+  TrainTelemetry,
   WeatherMode,
 } from '../types';
 import {
@@ -34,15 +51,19 @@ import {
   buildBusStopShelterMesh,
   buildCitizenMesh,
   buildCloudMesh,
+  buildCowMesh,
   buildDispatchAmbulanceMesh,
   buildJobPropMesh,
   buildLandmarkMesh,
   buildStreetLamp,
   buildStructureMesh,
+  buildTollArchMesh,
+  buildTractorMesh,
   buildTrafficLightMast,
   buildTrainCarMesh,
   buildTreeMesh,
   buildVehicleMesh,
+  buildWindmillMesh,
   createContactShadowTexture,
   createLampGlowTexture,
   createPlotSignTexture,
@@ -55,6 +76,8 @@ interface TrafficVehicle {
   roadCoord: number;
   dir: 1 | -1;
   pos: number;
+  minPos: number;
+  maxPos: number;
   baseSpeed: number;
   currentSpeed: number;
   length: number;
@@ -62,6 +85,11 @@ interface TrafficVehicle {
 
 interface CitizenAgent {
   id: string;
+  username: string;
+  jobId: string;
+  jobTitle: string;
+  jobCategory: string;
+  homeRegion: 'city' | 'village';
   bundle: CitizenMeshBundle;
   homeX: number;
   homeZ: number;
@@ -69,8 +97,14 @@ interface CitizenAgent {
   workZ: number;
   targetX: number;
   targetZ: number;
-  state: 'walk' | 'idle';
+  state: 'walk' | 'work' | 'idle';
   stateTimer: number;
+  workProgress: number; // 0..1
+  workDuration: number;
+  isFarming: boolean;
+  workLocationLabel: string;
+  trainState: 'none' | 'waiting_city' | 'waiting_village' | 'onboard_to_village' | 'onboard_to_city';
+  postTrainTarget: { x: number; z: number; activity: string; isFarming?: boolean; workLabel?: string } | null;
   walkPhase: number;
   speed: number;
   mateId: string | null;
@@ -105,6 +139,9 @@ export interface CityEngineCallbacks {
   onTelemetry: (telemetry: CitizenLiveTelemetry | null) => void;
   onAmbulanceUpdate: (telemetry: AmbulanceTelemetry) => void;
   onCremationComplete: (citizenId: string) => void;
+  onTrainUpdate: (telemetry: TrainTelemetry) => void;
+  onWorkShiftComplete: (citizenId: string, amount: number, summary: string, isHarvest: boolean) => void;
+  onTrainTripComplete: (citizenId: string, stationName: string) => void;
 }
 
 const _tmpVec3 = new THREE.Vector3();
@@ -156,7 +193,14 @@ export class CityEngine {
 
   private vehicles: TrafficVehicle[] = [];
   private trainCars: THREE.Group[] = [];
-  private trainProgress = 0;
+  private trainProgress = CITY_STATION_T - 0.015;
+  private trainPhase: TrainPhase = 'moving_to_city';
+  private trainDwellTimer = 0;
+  private trainCurrentSpeed = 0.018;
+  private trainLastStation: 'city' | 'village' | null = null;
+  private trainOnboardIds = new Set<string>();
+  private lastTrainEmitAt = 0;
+
   private citizenAgents: Map<string, CitizenAgent> = new Map();
   private buildingMeshes: Map<string, THREE.Group> = new Map();
   private trafficLights: TrafficSignalLights[] = [];
@@ -185,6 +229,9 @@ export class CityEngine {
   private flyTargetPos: THREE.Vector3 | null = null;
   private flyCamPos: THREE.Vector3 | null = null;
   private followCitizenId: string | null = null;
+  private followCameraMode: FollowCameraMode = 'iso';
+  private followOrbitAngle = Math.PI / 4;
+  private followTrain = false;
   private trackedCitizenId: string | null = null;
   private lastTelemetryAt = 0;
 
@@ -200,11 +247,14 @@ export class CityEngine {
   private ambulanceSirenTime = 0;
   private pendingCremations: Array<{ id: string; name: string; x: number; z: number }> = [];
 
-  // 280+ Live 3D Micro-Details Animation Handles
+  // 2000+ Live 3D World Micro-Details & Countryside Handles
   private clouds: Array<{ mesh: THREE.Group; speed: number }> = [];
   private boats: Array<{ mesh: THREE.Group; zDir: number; speed: number; baseX: number }> = [];
-  private birds: Array<{ mesh: THREE.Group; angle: number; radius: number; height: number; speed: number }> = [];
+  private birds: Array<{ mesh: THREE.Group; angle: number; radius: number; height: number; speed: number; cx: number }> = [];
   private fountainDrops: Array<{ mesh: THREE.Mesh; phase: number; angle: number }> = [];
+  private windmillRotors: THREE.Object3D[] = [];
+  private tractors: Array<{ mesh: THREE.Group; z: number; x: number; dir: 1 | -1; minX: number; maxX: number; speed: number }> = [];
+  private cows: Array<{ mesh: THREE.Group; baseX: number; baseZ: number; phase: number }> = [];
   private nightStars!: THREE.Points;
 
   private keysPressed = new Set<string>();
@@ -253,26 +303,27 @@ export class CityEngine {
 
     this.scene = new THREE.Scene();
     this.scene.background = DAY_SKY.clone();
-    this.scene.fog = new THREE.Fog(DAY_SKY.getHex(), 95, 225);
+    this.scene.fog = new THREE.Fog(DAY_SKY.getHex(), 220, 620);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     pmrem.dispose();
 
-    this.camera = new THREE.PerspectiveCamera(34, width / height, 1, 450);
-    this.camera.position.set(66, 56, 66);
+    this.camera = new THREE.PerspectiveCamera(35, width / height, 1, 980);
+    this.camera.position.set(74, 60, 74);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = !this.isSoftwareGl;
     this.controls.dampingFactor = 0.06;
-    this.controls.maxPolarAngle = Math.PI / 2.22;
-    this.controls.minPolarAngle = Math.PI / 7;
-    this.controls.minDistance = 16;
-    this.controls.maxDistance = 165;
-    this.controls.target.set(0, 0, 0);
+    this.controls.maxPolarAngle = Math.PI / 2.15;
+    this.controls.minPolarAngle = Math.PI / 8;
+    this.controls.minDistance = 10;
+    this.controls.maxDistance = 285;
+    this.controls.target.set(6, 0, 0);
     this.controls.addEventListener('start', () => {
       this.flyTargetPos = null;
       this.flyCamPos = null;
+      this.followTrain = false;
       if (this.followCitizenId) {
         this.followCitizenId = null;
         this.callbacks.onFollowStop();
@@ -332,15 +383,19 @@ export class CityEngine {
   }
 
   private buildStaticWorld(): void {
-    const groundMat = new THREE.MeshStandardMaterial({ color: 0x65b85c, roughness: 0.92 });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(440, 440), groundMat);
+    // 50x Expanded Open-World Terrain covering Live City, Countryside, Kisanpur Village & Farmlands!
+    const groundMat = new THREE.MeshStandardMaterial({ color: 0x62b458, roughness: 0.94 });
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(WORLD_GROUND_SIZE, WORLD_GROUND_SIZE),
+      groundMat
+    );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.06;
+    ground.position.set(WORLD_CENTER_X, -0.08, 0);
     ground.receiveShadow = true;
     this.scene.add(ground);
 
     const turf = new THREE.Mesh(
-      new THREE.PlaneGeometry(122, 122),
+      new THREE.PlaneGeometry(118, 122),
       new THREE.MeshStandardMaterial({ color: 0x76c86a, roughness: 0.88 })
     );
     turf.rotation.x = -Math.PI / 2;
@@ -537,6 +592,332 @@ export class CityEngine {
       tree.rotation.y = idx * 1.1;
       this.scene.add(tree);
     });
+
+    // Build the 3 Highway Connectors, Kisanpur Village (Gaon), 6 Lush Farmlands, & Distant Horizon Hills
+    this.buildHighwaysVillageAndFarmlands(vRoadMat, hRoadMat, interMat);
+  }
+
+  private buildHighwaysVillageAndFarmlands(
+    vRoadMat: THREE.MeshStandardMaterial,
+    hRoadMat: THREE.MeshStandardMaterial,
+    interMat: THREE.MeshStandardMaterial
+  ): void {
+    // 1. EXACTLY 3 SCENIC HIGHWAY CONNECTORS joining Shahar (x=28) <-> Kisanpur Gaon (x=160)
+    const highwayLen = HIGHWAY_END_X - HIGHWAY_START_X;
+    for (const hz of HIGHWAY_Z_COORDS) {
+      const hRoad = new THREE.Mesh(new THREE.PlaneGeometry(highwayLen, ROAD_WIDTH), hRoadMat);
+      hRoad.rotation.x = -Math.PI / 2;
+      hRoad.position.set(HIGHWAY_MID_X, 0.042, hz);
+      hRoad.receiveShadow = true;
+      this.scene.add(hRoad);
+    }
+
+    // Grand NH-1 Expressway Toll & Welcome Portal Arch on North Highway
+    const tollArch = buildTollArchMesh();
+    tollArch.position.set(92, 0.04, -28);
+    this.scene.add(tollArch);
+
+    // Highway Milestones & Countryside Street Lamps along the 3 Connector Roads
+    const milestoneGeo = new THREE.BoxGeometry(0.45, 0.9, 0.45);
+    const milestoneMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.55 });
+    const mileInst = new THREE.InstancedMesh(milestoneGeo, milestoneMat, 24);
+    let mIdx = 0;
+    for (const hz of HIGHWAY_Z_COORDS) {
+      for (let mx = 54; mx <= 138; mx += 12) {
+        if (mIdx < 24) {
+          _tmpQuat.identity();
+          _tmpScale.set(1, 1, 1);
+          _tmpVec3.set(mx, 0.45, hz + 4.4);
+          _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
+          mileInst.setMatrixAt(mIdx++, _tmpMat4);
+        }
+      }
+    }
+    mileInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(mileInst);
+
+    // 4 Animated Spinning Windmills in the Green Countryside Buffer (x: 68..130)
+    const windmillCoords: [number, number][] = [
+      [76, -54],
+      [112, -52],
+      [82, 52],
+      [124, 54],
+    ];
+    for (const [wx, wz] of windmillCoords) {
+      const wm = buildWindmillMesh();
+      wm.position.set(wx, 0, wz);
+      wm.rotation.y = -0.35;
+      this.scene.add(wm);
+      const rotor = wm.getObjectByName('windmill_rotor');
+      if (rotor) this.windmillRotors.push(rotor);
+    }
+
+    // 2. KISANPUR VILLAGE (GAON) DISTINCT RURAL DISTRICT (x: 142..204, z: -64..64)
+    const villageSoil = new THREE.Mesh(
+      new THREE.PlaneGeometry(68, 126),
+      new THREE.MeshStandardMaterial({ color: 0x8bc34a, roughness: 0.92 })
+    );
+    villageSoil.rotation.x = -Math.PI / 2;
+    villageSoil.position.set(174, -0.015, 0);
+    villageSoil.receiveShadow = true;
+    this.scene.add(villageSoil);
+
+    // Warm Village Earth/Brick Lanes
+    const villageLaneMat = new THREE.MeshStandardMaterial({ color: 0xb08968, roughness: 0.94 });
+    for (const vx of VILLAGE_X_ROADS) {
+      const vLane = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 92), vx === 160 ? vRoadMat : villageLaneMat);
+      vLane.rotation.x = -Math.PI / 2;
+      vLane.position.set(vx, 0.032, 0);
+      this.scene.add(vLane);
+    }
+    for (const vz of VILLAGE_Z_ROADS) {
+      const hLane = new THREE.Mesh(new THREE.PlaneGeometry(46, 5.8), villageLaneMat);
+      hLane.rotation.x = -Math.PI / 2;
+      hLane.position.set(178, 0.038, vz);
+      this.scene.add(hLane);
+    }
+    for (const vx of VILLAGE_X_ROADS) {
+      for (const vz of VILLAGE_Z_ROADS) {
+        const sq = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), vx === 160 ? interMat : villageLaneMat);
+        sq.rotation.x = -Math.PI / 2;
+        sq.position.set(vx, 0.048, vz);
+        this.scene.add(sq);
+      }
+    }
+
+    // Village Overhead Water Tank Tower (iconic Indian Gaon Paani ki Tanki!)
+    const tankGroup = new THREE.Group();
+    tankGroup.position.set(191, 0, -38);
+    const concMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.72 });
+    const blueBand = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.5 });
+    for (const [lx, lz] of [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 9.5, 6), concMat);
+      leg.position.set(lx, 4.75, lz);
+      tankGroup.add(leg);
+    }
+    const tankDrum = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.3, 3.2, 12), concMat);
+    tankDrum.position.y = 10.6;
+    const tankBand = new THREE.Mesh(new THREE.CylinderGeometry(2.64, 2.64, 0.55, 12), blueBand);
+    tankBand.position.y = 10.8;
+    const tankDome = new THREE.Mesh(new THREE.ConeGeometry(2.7, 1.2, 12), blueBand);
+    tankDome.position.y = 12.8;
+    tankGroup.add(tankDrum, tankBand, tankDome);
+    this.scene.add(tankGroup);
+
+    // Warm Village Street Lamps
+    for (const [lx, lz] of [
+      [164, -24],
+      [164, 24],
+      [188, -24],
+      [188, 24],
+      [174, -46],
+      [2, -46],
+    ]) {
+      const lamp = buildStreetLamp(this.glowTex, this.nightRegistry);
+      lamp.position.set(lx, 0.1, lz);
+      this.scene.add(lamp);
+    }
+
+    // 3. SIX EXPANSIVE 3D CULTIVATED FARMLANDS (x: 204..284, z: -64..64)
+    const soilColors: Record<string, number> = {
+      wheat: 0x7c5329,
+      paddy: 0x3f704d,
+      mustard: 0x6b4f2a,
+      sugarcane: 0x5c4024,
+      vegetables: 0x5b3a29,
+      pasture: 0x6ab04c,
+    };
+    const fencePositions: Array<[number, number]> = [];
+    const wheatSpots: Array<[number, number]> = [];
+    const paddySpots: Array<[number, number]> = [];
+    const mustardSpots: Array<[number, number]> = [];
+    const caneSpots: Array<[number, number]> = [];
+    const vegSpots: Array<[number, number]> = [];
+
+    for (const farm of FARMLANDS) {
+      const bed = new THREE.Mesh(
+        new THREE.BoxGeometry(farm.width, 0.16, farm.depth),
+        new THREE.MeshStandardMaterial({ color: soilColors[farm.cropType], roughness: 0.94 })
+      );
+      bed.position.set(farm.x, 0.04, farm.z);
+      bed.receiveShadow = true;
+      this.scene.add(bed);
+
+      // Shallow shimmering irrigation channel on Paddy farm
+      if (farm.cropType === 'paddy') {
+        const paddyWater = new THREE.Mesh(
+          new THREE.PlaneGeometry(farm.width - 2.4, farm.depth - 2.4),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.2, transparent: true, opacity: 0.42 })
+        );
+        paddyWater.rotation.x = -Math.PI / 2;
+        paddyWater.position.set(farm.x, 0.14, farm.z);
+        this.scene.add(paddyWater);
+      }
+
+      // Perimeter Fence Posts
+      const hw = farm.width / 2;
+      const hd = farm.depth / 2;
+      for (let fx = -hw; fx <= hw; fx += 4.2) {
+        fencePositions.push([farm.x + fx, farm.z - hd], [farm.x + fx, farm.z + hd]);
+      }
+      for (let fz = -hd + 4; fz <= hd - 4; fz += 4.2) {
+        fencePositions.push([farm.x - hw, farm.z + fz], [farm.x + hw, farm.z + fz]);
+      }
+
+      // Populate crop stalks grid
+      for (let cx = -hw + 2.2; cx <= hw - 2.2; cx += 2.35) {
+        for (let cz = -hd + 2.2; cz <= hd - 2.2; cz += 2.35) {
+          const wx = farm.x + cx + ((cx * 7 + cz) % 0.6);
+          const wz = farm.z + cz + ((cz * 5 + cx) % 0.6);
+          if (farm.cropType === 'wheat') wheatSpots.push([wx, wz]);
+          else if (farm.cropType === 'paddy') paddySpots.push([wx, wz]);
+          else if (farm.cropType === 'mustard') mustardSpots.push([wx, wz]);
+          else if (farm.cropType === 'sugarcane') caneSpots.push([wx, wz]);
+          else if (farm.cropType === 'vegetables') vegSpots.push([wx, wz]);
+        }
+      }
+
+      // Haystack & Scarecrow micro-details on crop farms
+      if (farm.cropType === 'wheat' || farm.cropType === 'mustard') {
+        const hay = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.1, 1.45, 1.45, 10),
+          new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.92 })
+        );
+        hay.position.set(farm.x - hw + 3.2, 0.85, farm.z - hd + 3.2);
+        this.scene.add(hay);
+      }
+    }
+
+    // Batch InstancedMesh for ALL 1,100+ Farm Crops & Fence Posts (ultra-fast 6 draw calls!)
+    const makeCropInst = (
+      spots: Array<[number, number]>,
+      geo: THREE.BufferGeometry,
+      color: number,
+      yPos: number
+    ) => {
+      if (spots.length === 0) return;
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.82 });
+      const inst = new THREE.InstancedMesh(geo, mat, spots.length);
+      spots.forEach(([sx, sz], i) => {
+        _tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (i * 1.37) % Math.PI);
+        const s = 0.82 + ((i * 17) % 10) * 0.04;
+        _tmpScale.set(s, s, s);
+        _tmpVec3.set(sx, yPos * s, sz);
+        _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
+        inst.setMatrixAt(i, _tmpMat4);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
+      this.scene.add(inst);
+    };
+
+    makeCropInst(wheatSpots, new THREE.ConeGeometry(0.42, 1.35, 5), 0xeab308, 0.72);
+    makeCropInst(paddySpots, new THREE.ConeGeometry(0.38, 1.05, 5), 0x22c55e, 0.56);
+    makeCropInst(mustardSpots, new THREE.DodecahedronGeometry(0.45, 0), 0xfde047, 0.85);
+    makeCropInst(caneSpots, new THREE.CylinderGeometry(0.14, 0.18, 2.35, 5), 0x4ade80, 1.18);
+    makeCropInst(vegSpots, new THREE.SphereGeometry(0.38, 6, 5), 0xf97316, 0.44);
+    makeCropInst(fencePositions, new THREE.BoxGeometry(0.22, 0.95, 0.22), 0x78350f, 0.48);
+
+    // 7 Grazing Indian Cows in Kisanpur Dairy Pasture (#6)
+    const pasture = FARMLANDS.find((f) => f.cropType === 'pasture')!;
+    for (let i = 0; i < 7; i++) {
+      const cow = buildCowMesh(i % 3 === 0);
+      const cx = pasture.x - 10 + (i % 4) * 6.5;
+      const cz = pasture.z - 6 + Math.floor(i / 4) * 11;
+      cow.position.set(cx, 0.12, cz);
+      cow.rotation.y = i * 1.1;
+      this.scene.add(cow);
+      this.cows.push({ mesh: cow, baseX: cx, baseZ: cz, phase: i * 1.3 });
+    }
+
+    // 3 Moving 3D Farm Tractors hauling golden harvest along Kisanpur & South Highway!
+    const tractorSpecs: Array<{ z: number; minX: number; maxX: number; color: number; speed: number }> = [
+      { z: 28, minX: 46, maxX: 204, color: 0xdc2626, speed: 6.4 },
+      { z: -26, minX: 204, maxX: 284, color: 0x16a34a, speed: 4.8 },
+      { z: 24, minX: 204, maxX: 284, color: 0x2563eb, speed: 5.1 },
+    ];
+    tractorSpecs.forEach((ts, idx) => {
+      const tr = buildTractorMesh(ts.color);
+      const startX = ts.minX + ((idx + 1) / 4) * (ts.maxX - ts.minX);
+      tr.position.set(startX, 0.08, ts.z);
+      tr.rotation.y = Math.PI / 2;
+      this.scene.add(tr);
+      this.tractors.push({
+        mesh: tr,
+        z: ts.z,
+        x: startX,
+        dir: idx % 2 === 0 ? 1 : -1,
+        minX: ts.minX,
+        maxX: ts.maxX,
+        speed: ts.speed,
+      });
+    });
+
+    // 4. 200+ Instanced Countryside Forest Trees & Distant Low-Poly Horizon Mountains!
+    const ruralTreeSpots: Array<[number, number, number]> = [];
+    // Countryside buffer orchards (staying clear of the 3 highway roads z=-28, 0, 28)
+    for (let tx = 58; tx <= 142; tx += 9.5) {
+      for (const tz of [-72, -62, -44, -14, 14, 44, 62, 74]) {
+        const jx = tx + ((tx * 13 + tz * 7) % 4) - 2;
+        const jz = tz + ((tx * 5 + tz * 11) % 4) - 2;
+        if (Math.abs(jz + 48) < 5) continue; // keep clear of railway
+        ruralTreeSpots.push([jx, jz, 0.9 + ((tx + tz) % 5) * 0.12]);
+      }
+    }
+    // Village & Farmland outer orchard trees
+    for (let tx = 148; tx <= 292; tx += 14) {
+      for (const tz of [-78, -68, 68, 80]) {
+        ruralTreeSpots.push([tx, tz, 1.05 + ((tx * 3) % 4) * 0.14]);
+      }
+    }
+    for (let tz = -64; tz <= 64; tz += 12) {
+      ruralTreeSpots.push([292, tz, 1.2]);
+      ruralTreeSpots.push([-68, tz, 1.2]);
+    }
+
+    const trunkInst = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.22, 0.34, 1.7, 6),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.92 }),
+      ruralTreeSpots.length
+    );
+    const canopyInst = new THREE.InstancedMesh(
+      new THREE.DodecahedronGeometry(1.35, 0),
+      new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.82 }),
+      ruralTreeSpots.length
+    );
+    ruralTreeSpots.forEach(([tx, tz, sc], i) => {
+      _tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 0.9);
+      _tmpScale.set(sc, sc, sc);
+      _tmpVec3.set(tx, 0.85 * sc, tz);
+      _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
+      trunkInst.setMatrixAt(i, _tmpMat4);
+
+      _tmpVec3.set(tx, 2.35 * sc, tz);
+      _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
+      canopyInst.setMatrixAt(i, _tmpMat4);
+    });
+    trunkInst.instanceMatrix.needsUpdate = true;
+    canopyInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(trunkInst, canopyInst);
+
+    // Distant Scenic Low-Poly Mountain Range framing the 50x World Horizon!
+    const mtnGeo = new THREE.ConeGeometry(28, 36, 6);
+    const mtnMat = new THREE.MeshStandardMaterial({ color: 0x4d7c58, roughness: 0.95 });
+    const mtnSpots: Array<[number, number, number]> = [
+      [-120, -145, 1.3], [-40, -155, 1.6], [50, -160, 1.4], [140, -155, 1.7], [240, -150, 1.5], [330, -120, 1.4],
+      [355, -20, 1.6], [350, 80, 1.5], [270, 155, 1.7], [150, 165, 1.4], [30, 160, 1.5], [-115, 130, 1.4],
+      [-145, 20, 1.5], [-145, -70, 1.3],
+    ];
+    const mtnInst = new THREE.InstancedMesh(mtnGeo, mtnMat, mtnSpots.length);
+    mtnSpots.forEach(([mx, mz, sc], i) => {
+      _tmpQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 0.7);
+      _tmpScale.set(sc, sc * 0.95, sc);
+      _tmpVec3.set(mx, 16 * sc, mz);
+      _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
+      mtnInst.setMatrixAt(i, _tmpMat4);
+    });
+    mtnInst.instanceMatrix.needsUpdate = true;
+    this.scene.add(mtnInst);
   }
 
   private buildLandmarks(): void {
@@ -780,12 +1161,12 @@ export class CityEngine {
       });
     }
 
-    // 10. Drifting Fluffy Low-Poly Clouds (8 clouds)
-    for (let i = 0; i < 8; i++) {
-      const cloud = buildCloudMesh(1.4 + (i % 3) * 0.45);
-      cloud.position.set(-65 + i * 19, 27 + (i % 3) * 3.5, -48 + ((i * 23) % 92));
+    // 10. Drifting Fluffy Low-Poly Clouds across the 50x World (14 clouds)
+    for (let i = 0; i < 14; i++) {
+      const cloud = buildCloudMesh(1.5 + (i % 3) * 0.5);
+      cloud.position.set(-75 + i * 28, 28 + (i % 3) * 4.0, -56 + ((i * 27) % 112));
       this.scene.add(cloud);
-      this.clouds.push({ mesh: cloud, speed: 1.2 + (i % 3) * 0.45 });
+      this.clouds.push({ mesh: cloud, speed: 1.3 + (i % 3) * 0.45 });
     }
 
     // 11. Animated Wooden Sailboats on the Eastern River (2 boats)
@@ -798,20 +1179,21 @@ export class CityEngine {
       this.boats.push({ mesh: boat, zDir: idx === 0 ? 1 : -1, speed: 2.1 + idx * 0.4, baseX: bx });
     });
 
-    // 12. Soaring Birds circling overhead (6 birds)
+    // 12. Soaring Birds circling over Live City & Kisanpur Farmlands (10 birds)
     const wingGeo = new THREE.BoxGeometry(0.65, 0.05, 0.22);
     const birdMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 10; i++) {
       const bg = new THREE.Group();
       const body = new THREE.Mesh(wingGeo, birdMat);
       bg.add(body);
       this.scene.add(bg);
       this.birds.push({
         mesh: bg,
-        angle: (i / 6) * Math.PI * 2,
-        radius: 16 + (i % 3) * 7,
-        height: 18 + (i % 2) * 3.5,
-        speed: 0.42 + (i % 3) * 0.08,
+        angle: (i / 10) * Math.PI * 2,
+        radius: 16 + (i % 3) * 8,
+        height: 18 + (i % 2) * 3.8,
+        speed: 0.4 + (i % 3) * 0.08,
+        cx: i < 5 ? 0 : 196,
       });
     }
 
@@ -874,7 +1256,7 @@ export class CityEngine {
   }
 
   private buildElevatedRailway(): void {
-    const segments = 144;
+    const segments = 310;
     const deckH = 3.6;
 
     const pillarGeo = new THREE.BoxGeometry(1.1, deckH, 1.1);
@@ -890,7 +1272,7 @@ export class CityEngine {
     const sleeperInst = new THREE.InstancedMesh(sleeperGeo, sleeperMat, segments);
     const leftRailInst = new THREE.InstancedMesh(railGeo, railMat, segments);
     const rightRailInst = new THREE.InstancedMesh(railGeo, railMat, segments);
-    const pillarCount = Math.floor(segments / 5);
+    const pillarCount = Math.floor(segments / 6) + 2;
     const pillarInst = new THREE.InstancedMesh(pillarGeo, pillarMat, pillarCount);
 
     let pIdx = 0;
@@ -917,7 +1299,7 @@ export class CityEngine {
       _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
       rightRailInst.setMatrixAt(i, _tmpMat4);
 
-      if (i % 5 === 0 && pIdx < pillarCount) {
+      if (i % 6 === 0 && pIdx < pillarCount) {
         _tmpVec3.set(pt.x, deckH / 2, pt.z);
         _tmpMat4.compose(_tmpVec3, _tmpQuat, _tmpScale);
         pillarInst.setMatrixAt(pIdx++, _tmpMat4);
@@ -939,22 +1321,30 @@ export class CityEngine {
       roadCoord: number;
       dir: 1 | -1;
       startPos: number;
+      minPos: number;
+      maxPos: number;
       speed: number;
     }> = [
-      { kind: 'bus', color: '#dc2626', axis: 'x', roadCoord: 0, dir: 1, startPos: -32, speed: 6.2 },
-      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: 0, dir: 1, startPos: 12, speed: 7.4 },
-      { kind: 'car', color: '#0284c7', axis: 'x', roadCoord: 0, dir: -1, startPos: 26, speed: 8.6 },
-      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: 0, dir: -1, startPos: -14, speed: 7.1 },
-      { kind: 'bus', color: '#ea580c', axis: 'z', roadCoord: 0, dir: 1, startPos: -26, speed: 6.0 },
-      { kind: 'car', color: '#f8fafc', axis: 'z', roadCoord: 0, dir: 1, startPos: 16, speed: 8.4 },
-      { kind: 'auto', color: '#facc15', axis: 'z', roadCoord: 0, dir: -1, startPos: 32, speed: 7.3 },
-      { kind: 'car', color: '#10b981', axis: 'z', roadCoord: 0, dir: -1, startPos: -10, speed: 8.8 },
-      { kind: 'car', color: '#e11d48', axis: 'x', roadCoord: -28, dir: 1, startPos: -22, speed: 8.2 },
-      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: -28, dir: -1, startPos: 18, speed: 7.2 },
-      { kind: 'bus', color: '#2563eb', axis: 'x', roadCoord: 28, dir: 1, startPos: -18, speed: 6.4 },
-      { kind: 'car', color: '#f59e0b', axis: 'x', roadCoord: 28, dir: -1, startPos: 24, speed: 8.5 },
-      { kind: 'auto', color: '#facc15', axis: 'z', roadCoord: -28, dir: 1, startPos: -16, speed: 7.0 },
-      { kind: 'car', color: '#8b5cf6', axis: 'z', roadCoord: 28, dir: -1, startPos: 20, speed: 8.3 },
+      // Intercity Highway + City East-West routes (crossing Shahar <-> Gaon along the 3 Highways!)
+      { kind: 'bus', color: '#dc2626', axis: 'x', roadCoord: 0, dir: 1, startPos: -24, minPos: -44, maxPos: 192, speed: 7.4 },
+      { kind: 'car', color: '#0284c7', axis: 'x', roadCoord: 0, dir: -1, startPos: 112, minPos: -44, maxPos: 192, speed: 10.2 },
+      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: 0, dir: 1, startPos: 62, minPos: -44, maxPos: 192, speed: 7.8 },
+      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: 0, dir: -1, startPos: -14, minPos: -44, maxPos: 44, speed: 7.1 },
+      { kind: 'car', color: '#e11d48', axis: 'x', roadCoord: -28, dir: 1, startPos: 74, minPos: -44, maxPos: 192, speed: 10.8 },
+      { kind: 'bus', color: '#0ea5e9', axis: 'x', roadCoord: -28, dir: -1, startPos: 145, minPos: -44, maxPos: 192, speed: 8.2 },
+      { kind: 'auto', color: '#facc15', axis: 'x', roadCoord: -28, dir: -1, startPos: 18, minPos: -44, maxPos: 44, speed: 7.2 },
+      { kind: 'bus', color: '#2563eb', axis: 'x', roadCoord: 28, dir: 1, startPos: 95, minPos: -44, maxPos: 192, speed: 7.6 },
+      { kind: 'car', color: '#f59e0b', axis: 'x', roadCoord: 28, dir: -1, startPos: 158, minPos: -44, maxPos: 192, speed: 9.6 },
+      // City North-South routes
+      { kind: 'bus', color: '#ea580c', axis: 'z', roadCoord: 0, dir: 1, startPos: -26, minPos: -44, maxPos: 44, speed: 6.0 },
+      { kind: 'car', color: '#f8fafc', axis: 'z', roadCoord: 0, dir: 1, startPos: 16, minPos: -44, maxPos: 44, speed: 8.4 },
+      { kind: 'auto', color: '#facc15', axis: 'z', roadCoord: 0, dir: -1, startPos: 32, minPos: -44, maxPos: 44, speed: 7.3 },
+      { kind: 'car', color: '#10b981', axis: 'z', roadCoord: 0, dir: -1, startPos: -10, minPos: -44, maxPos: 44, speed: 8.8 },
+      { kind: 'auto', color: '#facc15', axis: 'z', roadCoord: -28, dir: 1, startPos: -16, minPos: -44, maxPos: 44, speed: 7.0 },
+      { kind: 'car', color: '#8b5cf6', axis: 'z', roadCoord: 28, dir: -1, startPos: 20, minPos: -44, maxPos: 44, speed: 8.3 },
+      // Kisanpur Village North-South link
+      { kind: 'auto', color: '#facc15', axis: 'z', roadCoord: 160, dir: 1, startPos: -18, minPos: -42, maxPos: 42, speed: 6.8 },
+      { kind: 'car', color: '#16a34a', axis: 'z', roadCoord: 160, dir: -1, startPos: 20, minPos: -42, maxPos: 42, speed: 7.6 },
     ];
 
     for (const c of configs) {
@@ -966,6 +1356,8 @@ export class CityEngine {
         roadCoord: c.roadCoord,
         dir: c.dir,
         pos: c.startPos,
+        minPos: c.minPos,
+        maxPos: c.maxPos,
         baseSpeed: c.speed,
         currentSpeed: c.speed,
         length: c.kind === 'bus' ? 5.6 : c.kind === 'car' ? 3.4 : 2.5,
@@ -1107,9 +1499,36 @@ export class CityEngine {
       rm.roughness = this.weatherMode === 'rain' ? 0.28 : 0.82;
     }
 
-    const oldPositions = new Map<string, { x: number; z: number }>();
+    const oldAgents = new Map<
+      string,
+      {
+        x: number;
+        z: number;
+        targetX: number;
+        targetZ: number;
+        state: 'walk' | 'work' | 'idle';
+        workProgress: number;
+        isFarming: boolean;
+        workLocationLabel: string;
+        trainState: CitizenAgent['trainState'];
+        postTrainTarget: CitizenAgent['postTrainTarget'];
+        activity: string;
+      }
+    >();
     for (const [id, ag] of this.citizenAgents.entries()) {
-      oldPositions.set(id, { x: ag.bundle.root.position.x, z: ag.bundle.root.position.z });
+      oldAgents.set(id, {
+        x: ag.bundle.root.position.x,
+        z: ag.bundle.root.position.z,
+        targetX: ag.targetX,
+        targetZ: ag.targetZ,
+        state: ag.state,
+        workProgress: ag.workProgress,
+        isFarming: ag.isFarming,
+        workLocationLabel: ag.workLocationLabel,
+        trainState: ag.trainState,
+        postTrainTarget: ag.postTrainTarget,
+        activity: ag.activity,
+      });
     }
 
     this.clearGroup(this.dynamicBuildingsGroup);
@@ -1201,15 +1620,19 @@ export class CityEngine {
       if (c.isDead && c.isCremated) continue;
 
       const bundle = buildCitizenMesh(c, this.shadowTex);
-      const prev = oldPositions.get(c.id);
+      const prev = oldAgents.get(c.id);
       const spawnX = prev ? prev.x : workX + (Math.random() - 0.5) * 1.6;
       const spawnZ = prev ? prev.z : workZ + (Math.random() - 0.5) * 1.6;
       bundle.root.position.set(spawnX, 0.15, spawnZ);
 
-      // Hide body if currently inside the ambulance heading to Shanti Dham
+      const isRidingTrain =
+        prev?.trainState === 'onboard_to_village' || prev?.trainState === 'onboard_to_city';
+
+      // Hide body if currently inside the ambulance heading to Shanti Dham or riding Express Train
       if (
-        this.ambulanceTargetCitizenId === c.id &&
-        (this.ambulancePhase === 'to_cremation' || this.ambulancePhase === 'cremating')
+        isRidingTrain ||
+        (this.ambulanceTargetCitizenId === c.id &&
+          (this.ambulancePhase === 'to_cremation' || this.ambulancePhase === 'cremating'))
       ) {
         bundle.root.visible = false;
       }
@@ -1222,26 +1645,50 @@ export class CityEngine {
         }
       });
 
-      const firstTarget = this.pickNextWalkTarget(plot.workX, plot.workZ, job.category);
-      this.citizenAgents.set(c.id, {
+      const homeRegion: 'city' | 'village' = plot.region === 'village' ? 'village' : 'city';
+      const isAgri = isAgriculturalJob(c.jobId);
+      const assignedFarm = FARMLANDS[slotIdx % FARMLANDS.length];
+      const realWorkX = isAgri ? assignedFarm.x + (Math.random() - 0.5) * 10 : workX;
+      const realWorkZ = isAgri ? assignedFarm.z + (Math.random() - 0.5) * 8 : workZ;
+      const defaultWorkLabel = isAgri ? assignedFarm.name : `${job.title} Workstation`;
+
+      const agent: CitizenAgent = {
         id: c.id,
+        username: c.username,
+        jobId: c.jobId,
+        jobTitle: job.title,
+        jobCategory: job.category,
+        homeRegion,
         bundle,
         homeX: plot.workX,
         homeZ: plot.workZ,
-        workX,
-        workZ,
-        targetX: firstTarget.x,
-        targetZ: firstTarget.z,
-        state: c.isDead ? 'idle' : 'walk',
+        workX: realWorkX,
+        workZ: realWorkZ,
+        targetX: prev ? prev.targetX : realWorkX,
+        targetZ: prev ? prev.targetZ : realWorkZ,
+        state: c.isDead ? 'idle' : prev ? prev.state : 'walk',
         stateTimer: 2 + Math.random() * 3,
+        workProgress: prev ? prev.workProgress : 0,
+        workDuration: isAgri ? 9.5 : 8.0,
+        isFarming: prev ? prev.isFarming : isAgri,
+        workLocationLabel: prev ? prev.workLocationLabel : defaultWorkLabel,
+        trainState: c.isDead ? 'none' : prev ? prev.trainState : 'none',
+        postTrainTarget: prev ? prev.postTrainTarget : null,
         walkPhase: Math.random() * Math.PI * 2,
-        speed: 2.4 + Math.random() * 0.9,
+        speed: 2.55 + Math.random() * 0.85,
         mateId: c.mateId,
         isDead: c.isDead,
         activity: c.isDead
           ? `Deceased (${c.causeOfDeath ?? 'Unknown'}) — Awaiting Ambulance`
-          : c.brain.activity || firstTarget.activity,
-      });
+          : prev
+            ? prev.activity
+            : c.brain.activity || (isAgri ? `Heading to ${assignedFarm.name}` : `Heading to ${job.title} work`),
+      };
+
+      if (!prev && !c.isDead) {
+        this.assignNextAutonomousTask(agent);
+      }
+      this.citizenAgents.set(c.id, agent);
 
       // Automatically enqueue deceased citizen for 3D Ambulance pickup -> Shanti Dham Cremation!
       if (c.isDead && !c.isCremated) {
@@ -1278,49 +1725,145 @@ export class CityEngine {
     }
   }
 
-  private pickNextWalkTarget(
-    homeX: number,
-    homeZ: number,
-    jobCategory?: string
-  ): { x: number; z: number; activity: string } {
+  private assignNextAutonomousTask(ag: CitizenAgent): void {
+    const pos = ag.bundle.root.position;
+    const currentRegion = getRegionAt(pos.x, pos.z);
+    const inVillageSide = currentRegion === 'village' || currentRegion === 'farmland';
     const roll = Math.random();
-    if (jobCategory === 'Police & Law Force' && roll < 0.35) {
+
+    // 1. Farmers & Village Citizens (or anyone currently on the Kisanpur side)
+    if (inVillageSide) {
+      if (isAgriculturalJob(ag.jobId) && roll < 0.48) {
+        const farm = FARMLANDS[Math.floor(Math.random() * FARMLANDS.length)];
+        ag.targetX = farm.x + (Math.random() - 0.5) * (farm.width * 0.6);
+        ag.targetZ = farm.z + (Math.random() - 0.5) * (farm.depth * 0.55);
+        ag.isFarming = true;
+        ag.workLocationLabel = farm.name;
+        ag.state = 'walk';
+        ag.activity = `Walking to ${farm.name} to harvest ${farm.cropType}`;
+        return;
+      }
+      if (roll < 0.66) {
+        const lm = Math.random() < 0.5 ? LANDMARK_MAP.kisan_mandi : LANDMARK_MAP.village_chaupal;
+        ag.targetX = lm.visitX + (Math.random() - 0.5) * 3.5;
+        ag.targetZ = lm.visitZ + (Math.random() - 0.5) * 3.5;
+        ag.isFarming = false;
+        ag.workLocationLabel = lm.name;
+        ag.state = 'walk';
+        ag.activity = lm.id === 'kisan_mandi' ? 'Trading fresh harvest at Kisan Mandi' : 'Chatting under Banyan Chaupal';
+        return;
+      }
+      if (roll < 0.84) {
+        // Board the Express Train at Kisanpur Gram Station to commute to Live City!
+        const cityLm = Math.random() < 0.5 ? LANDMARK_MAP.bank : LANDMARK_MAP.media_house;
+        this.queueCitizenForTrain(ag, 'to_city', {
+          x: cityLm.visitX + (Math.random() - 0.5) * 2.5,
+          z: cityLm.visitZ + (Math.random() - 0.5) * 2.5,
+          activity: `Arrived in Live City — visiting ${cityLm.name}`,
+          workLabel: cityLm.name,
+        });
+        return;
+      }
+      const vNode = VILLAGE_WALK_POINTS[Math.floor(Math.random() * VILLAGE_WALK_POINTS.length)];
+      ag.targetX = vNode.x + (Math.random() - 0.5) * 2.5;
+      ag.targetZ = vNode.z + (Math.random() - 0.5) * 2.5;
+      ag.isFarming = false;
+      ag.state = 'walk';
+      ag.activity = 'Strolling through Kisanpur Village lanes';
+      return;
+    }
+
+    // 2. City Side Residents
+    if (ag.jobCategory === 'Police & Law Force' && roll < 0.35) {
       const lm = LANDMARK_MAP.police_station;
-      return { x: lm.visitX + (Math.random() - 0.5) * 4, z: lm.visitZ, activity: 'Patrolling near City Police Station' };
+      ag.targetX = lm.visitX + (Math.random() - 0.5) * 4;
+      ag.targetZ = lm.visitZ;
+      ag.isFarming = false;
+      ag.workLocationLabel = 'City Police Station Duty';
+      ag.state = 'walk';
+      ag.activity = 'On patrol near City Police Station';
+      return;
     }
-    if (jobCategory === 'Underworld & Evil Roles' && roll < 0.35) {
+    if (ag.jobCategory === 'Underworld & Evil Roles' && roll < 0.34) {
       const lm = LANDMARK_MAP.bank;
-      return { x: lm.visitX, z: lm.visitZ + (Math.random() - 0.5) * 4, activity: 'Scouting Live City Central Bank' };
+      ag.targetX = lm.visitX;
+      ag.targetZ = lm.visitZ + (Math.random() - 0.5) * 4;
+      ag.isFarming = false;
+      ag.workLocationLabel = 'Bank Vault Heist Recon';
+      ag.state = 'walk';
+      ag.activity = 'Scouting Live City Central Bank';
+      return;
     }
-    if (roll < 0.28) {
-      return {
-        x: homeX + (Math.random() - 0.5) * 2.4,
-        z: homeZ + (Math.random() - 0.5) * 2.4,
-        activity: 'Heading back home / workplace',
-      };
+    if (roll < 0.42) {
+      // Go to actual workplace & perform a paid work shift!
+      ag.targetX = ag.workX + (Math.random() - 0.5) * 1.4;
+      ag.targetZ = ag.workZ + (Math.random() - 0.5) * 1.4;
+      ag.isFarming = false;
+      ag.workLocationLabel = `${ag.jobTitle} Shift`;
+      ag.state = 'walk';
+      ag.activity = `Heading to ${ag.jobTitle} shift`;
+      return;
     }
-    if (roll < 0.48) {
-      return {
-        x: 18.5 + (Math.random() - 0.5) * 6.0,
-        z: -9.2 + (Math.random() - 0.5) * 6.0,
-        activity: 'Relaxing at Central Park Fountain',
-      };
+    if (roll < 0.58) {
+      // Commute via Express Train from Live City Central Junction -> Kisanpur Village!
+      const destFarmOrMandi =
+        Math.random() < 0.55
+          ? {
+              x: LANDMARK_MAP.kisan_mandi.visitX,
+              z: LANDMARK_MAP.kisan_mandi.visitZ,
+              activity: 'Shopping organic produce at Kisanpur Mandi',
+              workLabel: 'Kisanpur Mandi',
+            }
+          : {
+              x: LANDMARK_MAP.village_chaupal.visitX,
+              z: LANDMARK_MAP.village_chaupal.visitZ,
+              activity: 'Visiting friends at Kisanpur Banyan Chaupal',
+              workLabel: 'Banyan Chaupal',
+            };
+      this.queueCitizenForTrain(ag, 'to_village', destFarmOrMandi);
+      return;
     }
-    if (roll < 0.68) {
+    if (roll < 0.74) {
+      ag.targetX = 18.5 + (Math.random() - 0.5) * 6.0;
+      ag.targetZ = -9.2 + (Math.random() - 0.5) * 6.0;
+      ag.isFarming = false;
+      ag.state = 'walk';
+      ag.activity = 'Relaxing by Central Park Fountain';
+      return;
+    }
+    if (roll < 0.88) {
       const landmarks: LandmarkId[] = ['police_station', 'hospital', 'bank', 'media_house', 'mansion'];
       const chosen = LANDMARK_MAP[landmarks[Math.floor(Math.random() * landmarks.length)]];
-      return {
-        x: chosen.visitX + (Math.random() - 0.5) * 2.2,
-        z: chosen.visitZ + (Math.random() - 0.5) * 2.2,
-        activity: `Visiting ${chosen.name}`,
-      };
+      ag.targetX = chosen.visitX + (Math.random() - 0.5) * 2.2;
+      ag.targetZ = chosen.visitZ + (Math.random() - 0.5) * 2.2;
+      ag.isFarming = false;
+      ag.state = 'walk';
+      ag.activity = `Visiting ${chosen.name}`;
+      return;
     }
     const node = SIDEWALK_RING_POINTS[Math.floor(Math.random() * SIDEWALK_RING_POINTS.length)];
-    return {
-      x: node.x + (Math.random() - 0.5) * 1.4,
-      z: node.z + (Math.random() - 0.5) * 1.4,
-      activity: 'Strolling along City Avenue',
-    };
+    ag.targetX = node.x + (Math.random() - 0.5) * 1.4;
+    ag.targetZ = node.z + (Math.random() - 0.5) * 1.4;
+    ag.isFarming = false;
+    ag.state = 'walk';
+    ag.activity = 'Strolling along Live City Avenue';
+  }
+
+  private queueCitizenForTrain(
+    ag: CitizenAgent,
+    direction: 'to_village' | 'to_city',
+    postTarget: { x: number; z: number; activity: string; isFarming?: boolean; workLabel?: string }
+  ): void {
+    const boardingStation = direction === 'to_village' ? LANDMARK_MAP.city_station : LANDMARK_MAP.village_station;
+    ag.trainState = direction === 'to_village' ? 'waiting_city' : 'waiting_village';
+    ag.postTrainTarget = postTarget;
+    ag.targetX = boardingStation.visitX + (Math.random() - 0.5) * 3.0;
+    ag.targetZ = boardingStation.visitZ + (Math.random() - 0.5) * 2.0;
+    ag.state = 'walk';
+    ag.activity =
+      direction === 'to_village'
+        ? 'Heading to Live City Central Junction for Kisanpur Express'
+        : 'Heading to Kisanpur Station for Live City Express';
   }
 
   public setSimSpeed(speed: SimSpeed): void {
@@ -1330,7 +1873,21 @@ export class CityEngine {
   public setFollowCitizen(citizenId: string | null): void {
     this.followCitizenId = citizenId;
     if (citizenId) {
+      this.followTrain = false;
       this.trackedCitizenId = citizenId;
+      this.flyTargetPos = null;
+      this.flyCamPos = null;
+    }
+  }
+
+  public setFollowCameraMode(mode: FollowCameraMode): void {
+    this.followCameraMode = mode;
+  }
+
+  public setFollowTrain(enabled: boolean): void {
+    this.followTrain = enabled;
+    if (enabled) {
+      this.followCitizenId = null;
       this.flyTargetPos = null;
       this.flyCamPos = null;
     }
@@ -1343,9 +1900,32 @@ export class CityEngine {
     }
   }
 
+  public flyToRegion(region: 'city' | 'village' | 'farmlands' | 'highway' | 'train'): void {
+    this.followCitizenId = null;
+    if (region === 'train') {
+      this.setFollowTrain(true);
+      return;
+    }
+    this.followTrain = false;
+    if (region === 'city') {
+      this.flyTargetPos = new THREE.Vector3(0, 1.5, 0);
+      this.flyCamPos = new THREE.Vector3(64, 54, 64);
+    } else if (region === 'village') {
+      this.flyTargetPos = new THREE.Vector3(176, 1.5, 0);
+      this.flyCamPos = new THREE.Vector3(236, 52, 62);
+    } else if (region === 'farmlands') {
+      this.flyTargetPos = new THREE.Vector3(244, 1.5, 0);
+      this.flyCamPos = new THREE.Vector3(296, 54, 64);
+    } else if (region === 'highway') {
+      this.flyTargetPos = new THREE.Vector3(96, 1.5, 0);
+      this.flyCamPos = new THREE.Vector3(145, 58, 72);
+    }
+  }
+
   public flyToCitizen(citizenId: string, withConfetti = true): void {
     const agent = this.citizenAgents.get(citizenId);
     if (!agent) return;
+    this.followTrain = false;
     const p = agent.bundle.root.position;
     this.flyTargetPos = new THREE.Vector3(p.x, 1.2, p.z);
     this.flyCamPos = new THREE.Vector3(p.x + 18, 16.5, p.z + 18);
@@ -1358,6 +1938,7 @@ export class CityEngine {
     const plot = PLOT_MAP[plotId];
     if (!plot) return;
     this.followCitizenId = null;
+    this.followTrain = false;
     this.flyTargetPos = new THREE.Vector3(plot.x, 2.2, plot.z);
     this.flyCamPos = new THREE.Vector3(plot.x + 24, 22, plot.z + 24);
     if (withConfetti) {
@@ -1369,6 +1950,7 @@ export class CityEngine {
     const lm = LANDMARK_MAP[landmarkId];
     if (!lm) return;
     this.followCitizenId = null;
+    this.followTrain = false;
     this.flyTargetPos = new THREE.Vector3(lm.x, 2.5, lm.z);
     this.flyCamPos = new THREE.Vector3(lm.x + 25, 22, lm.z + 25);
     if (landmarkId !== 'cremation_ground') {
@@ -1379,6 +1961,7 @@ export class CityEngine {
   public flyToAmbulance(): void {
     if (!this.ambulanceBundle) return;
     this.followCitizenId = null;
+    this.followTrain = false;
     const p = this.ambulanceBundle.root.position;
     this.flyTargetPos = new THREE.Vector3(p.x, 1.5, p.z);
     this.flyCamPos = new THREE.Vector3(p.x + 19, 17, p.z + 19);
@@ -1391,30 +1974,81 @@ export class CityEngine {
   ): void {
     const ag = this.citizenAgents.get(citizenId);
     if (!ag || ag.isDead) return;
-    ag.activity = activity;
-    ag.state = 'walk';
-    ag.stateTimer = 4;
+    // Do not interrupt a citizen currently seated inside the Express Train
+    if (ag.trainState === 'onboard_to_city' || ag.trainState === 'onboard_to_village') return;
+
+    const currentRegion = getRegionAt(ag.bundle.root.position.x, ag.bundle.root.position.z);
+    const currentlyInVillage = currentRegion === 'village' || currentRegion === 'farmland';
+
+    let tx = ag.homeX;
+    let tz = ag.homeZ;
+    let destIsVillage = ag.homeRegion === 'village';
+    let isFarming = false;
+    let workLabel = `${ag.jobTitle} Shift`;
 
     if (destination === 'home') {
-      ag.targetX = ag.homeX;
-      ag.targetZ = ag.homeZ;
+      tx = ag.homeX;
+      tz = ag.homeZ;
+      destIsVillage = ag.homeRegion === 'village';
     } else if (destination === 'work') {
-      ag.targetX = ag.workX;
-      ag.targetZ = ag.workZ;
+      tx = ag.workX;
+      tz = ag.workZ;
+      destIsVillage = ag.workX > 120;
+      isFarming = isAgriculturalJob(ag.jobId);
+    } else if (destination === 'farmlands') {
+      const farm = FARMLANDS[Math.floor(Math.random() * FARMLANDS.length)];
+      tx = farm.x + (Math.random() - 0.5) * 9;
+      tz = farm.z + (Math.random() - 0.5) * 7;
+      destIsVillage = true;
+      isFarming = true;
+      workLabel = farm.name;
     } else if (destination === 'park') {
-      ag.targetX = 18.5 + (Math.random() - 0.5) * 4.5;
-      ag.targetZ = -9.2 + (Math.random() - 0.5) * 4.5;
+      tx = 18.5 + (Math.random() - 0.5) * 4.5;
+      tz = -9.2 + (Math.random() - 0.5) * 4.5;
+      destIsVillage = false;
     } else if (destination === 'avenue') {
-      const node = SIDEWALK_RING_POINTS[Math.floor(Math.random() * SIDEWALK_RING_POINTS.length)];
-      ag.targetX = node.x;
-      ag.targetZ = node.z;
+      if (currentlyInVillage) {
+        const vn = VILLAGE_WALK_POINTS[Math.floor(Math.random() * VILLAGE_WALK_POINTS.length)];
+        tx = vn.x;
+        tz = vn.z;
+        destIsVillage = true;
+      } else {
+        const node = SIDEWALK_RING_POINTS[Math.floor(Math.random() * SIDEWALK_RING_POINTS.length)];
+        tx = node.x;
+        tz = node.z;
+        destIsVillage = false;
+      }
     } else {
       const lm = LANDMARK_MAP[destination];
       if (lm) {
-        ag.targetX = lm.visitX + (Math.random() - 0.5) * 2.0;
-        ag.targetZ = lm.visitZ + (Math.random() - 0.5) * 2.0;
+        tx = lm.visitX + (Math.random() - 0.5) * 2.2;
+        tz = lm.visitZ + (Math.random() - 0.5) * 2.2;
+        destIsVillage = lm.region === 'village';
+        workLabel = lm.name;
       }
     }
+
+    // If destination is in the OTHER region (City <-> Village), automatically take the Express Train!
+    if (currentlyInVillage !== destIsVillage) {
+      this.queueCitizenForTrain(ag, destIsVillage ? 'to_village' : 'to_city', {
+        x: tx,
+        z: tz,
+        activity,
+        isFarming,
+        workLabel,
+      });
+      return;
+    }
+
+    ag.trainState = 'none';
+    ag.postTrainTarget = null;
+    ag.targetX = tx;
+    ag.targetZ = tz;
+    ag.isFarming = isFarming;
+    ag.workLocationLabel = workLabel;
+    ag.activity = activity;
+    ag.state = 'walk';
+    ag.stateTimer = 4;
   }
 
   public launchFestivalConfetti(): void {
@@ -1423,6 +2057,7 @@ export class CityEngine {
 
   public resetCamera(): void {
     this.followCitizenId = null;
+    this.followTrain = false;
     this.flyTargetPos = new THREE.Vector3(0, 0, 0);
     this.flyCamPos = new THREE.Vector3(66, 56, 66);
   }
@@ -1542,10 +2177,10 @@ export class CityEngine {
   }
 
   private updateMicroDetails(dt: number, nowSec: number): void {
-    // 1. Drifting Clouds
+    // 1. Drifting Clouds across 50x World
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
-      if (c.mesh.position.x > 75) c.mesh.position.x = -75;
+      if (c.mesh.position.x > 315) c.mesh.position.x = -85;
     }
 
     // 2. River Sailboats gliding gently
@@ -1557,11 +2192,11 @@ export class CityEngine {
       if (b.mesh.position.z < -36) b.zDir = 1;
     }
 
-    // 3. Soaring Birds
+    // 3. Soaring Birds over Live City & Kisanpur Farmlands
     for (const bird of this.birds) {
       bird.angle += bird.speed * dt;
       bird.mesh.position.set(
-        Math.cos(bird.angle) * bird.radius,
+        bird.cx + Math.cos(bird.angle) * bird.radius,
         bird.height + Math.sin(nowSec * 3.5 + bird.angle) * 0.6,
         Math.sin(bird.angle) * bird.radius
       );
@@ -1577,7 +2212,37 @@ export class CityEngine {
       d.mesh.position.set(18.5 + Math.cos(d.angle) * r, y, -9.2 + Math.sin(d.angle) * r);
     }
 
-    // 5. Twinkling Night Stars
+    // 5. Countryside Windmill Rotors spinning smoothly
+    for (const rotor of this.windmillRotors) {
+      rotor.rotation.z -= dt * 1.45;
+    }
+
+    // 6. Kisanpur Farm Tractors plowing crop lanes
+    for (const tr of this.tractors) {
+      tr.x += tr.dir * tr.speed * dt;
+      if (tr.x >= tr.maxX) {
+        tr.x = tr.maxX;
+        tr.dir = -1;
+      } else if (tr.x <= tr.minX) {
+        tr.x = tr.minX;
+        tr.dir = 1;
+      }
+      tr.mesh.position.set(tr.x, 0.14, tr.z);
+      tr.mesh.rotation.y = tr.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    }
+
+    // 7. Grazing Dairy Cows in Kisanpur Pasture
+    for (const cow of this.cows) {
+      const wanderX = Math.sin(nowSec * 0.35 + cow.phase) * 2.2;
+      const wanderZ = Math.cos(nowSec * 0.28 + cow.phase) * 1.6;
+      cow.mesh.position.set(cow.baseX + wanderX, 0.15, cow.baseZ + wanderZ);
+      cow.mesh.rotation.y = Math.atan2(
+        Math.cos(nowSec * 0.35 + cow.phase) * 0.77,
+        -Math.sin(nowSec * 0.28 + cow.phase) * 0.45
+      );
+    }
+
+    // 8. Twinkling Night Stars
     if (this.nightStars) {
       const sm = this.nightStars.material as THREE.PointsMaterial;
       sm.opacity = this.currentNight * 0.85;
@@ -1635,8 +2300,8 @@ export class CityEngine {
       let shouldStop = false;
       const myPhase = v.axis === 'z' ? nsPhase : ewPhase;
 
-      // Vehicles stop cleanly before crosswalk on both RED and YELLOW
-      if (myPhase !== 'green') {
+      // Vehicles stop cleanly before crosswalk on both RED and YELLOW inside Live City
+      if (myPhase !== 'green' && v.pos >= -36 && v.pos <= 36) {
         for (const inter of ROAD_COORDS) {
           const distToInter = (inter - v.pos) * v.dir;
           if (distToInter > 4.2 && distToInter < 8.4) {
@@ -1669,16 +2334,137 @@ export class CityEngine {
       v.currentSpeed = THREE.MathUtils.damp(v.currentSpeed, targetSpd, 6.5, dt);
       v.pos += v.currentSpeed * v.dir * dt;
 
-      if (v.pos > 44) v.pos = -44;
-      if (v.pos < -44) v.pos = 44;
+      if (v.pos > v.maxPos) v.pos = v.minPos;
+      if (v.pos < v.minPos) v.pos = v.maxPos;
     }
 
     this.positionVehicles();
   }
 
+  private emitTrainTelemetry(force = false): void {
+    const now = performance.now();
+    if (!force && now - this.lastTrainEmitAt < 500) return;
+    this.lastTrainEmitAt = now;
+    const stationName =
+      this.trainPhase === 'boarding_city'
+        ? 'Live City Central Junction'
+        : this.trainPhase === 'boarding_village'
+          ? 'Kisanpur Gram Station'
+          : 'Intercity Express Corridor';
+    const nextStationName =
+      this.trainPhase === 'moving_to_village' || this.trainPhase === 'boarding_city'
+        ? 'Kisanpur Gram Station'
+        : 'Live City Central Junction';
+    const passengerNames: string[] = [];
+    for (const id of this.trainOnboardIds) {
+      const ag = this.citizenAgents.get(id);
+      if (ag) passengerNames.push(ag.username);
+    }
+    this.callbacks.onTrainUpdate({
+      phase: this.trainPhase,
+      stationName,
+      nextStationName,
+      passengersOnboard: this.trainOnboardIds.size,
+      passengerNames,
+      dwellRemaining: Math.max(0, Number(this.trainDwellTimer.toFixed(1))),
+    });
+  }
+
+  private handleStationStop(station: 'city' | 'village'): void {
+    const lm = station === 'city' ? LANDMARK_MAP.city_station : LANDMARK_MAP.village_station;
+    const stationName = station === 'city' ? 'Live City Central Junction' : 'Kisanpur Gram Station';
+
+    // 1. Disembark arriving passengers!
+    for (const ag of this.citizenAgents.values()) {
+      if (ag.isDead) continue;
+      if (
+        (station === 'city' && ag.trainState === 'onboard_to_city') ||
+        (station === 'village' && ag.trainState === 'onboard_to_village')
+      ) {
+        this.trainOnboardIds.delete(ag.id);
+        ag.trainState = 'none';
+        ag.bundle.root.visible = true;
+        ag.bundle.root.position.set(
+          lm.visitX + (Math.random() - 0.5) * 3.0,
+          0.15,
+          lm.visitZ + (Math.random() - 0.5) * 2.0
+        );
+        if (ag.postTrainTarget) {
+          ag.targetX = ag.postTrainTarget.x;
+          ag.targetZ = ag.postTrainTarget.z;
+          ag.activity = ag.postTrainTarget.activity;
+          ag.isFarming = Boolean(ag.postTrainTarget.isFarming);
+          if (ag.postTrainTarget.workLabel) ag.workLocationLabel = ag.postTrainTarget.workLabel;
+          ag.postTrainTarget = null;
+        } else {
+          this.assignNextAutonomousTask(ag);
+        }
+        ag.state = 'walk';
+        this.callbacks.onTrainTripComplete(ag.id, stationName);
+      }
+    }
+
+    // 2. Board waiting passengers on this platform!
+    for (const ag of this.citizenAgents.values()) {
+      if (ag.isDead) continue;
+      const wantsBoard =
+        (station === 'city' && ag.trainState === 'waiting_city') ||
+        (station === 'village' && ag.trainState === 'waiting_village');
+      if (!wantsBoard) continue;
+      const dist = Math.hypot(
+        ag.bundle.root.position.x - lm.visitX,
+        ag.bundle.root.position.z - lm.visitZ
+      );
+      if (dist <= 9.5) {
+        ag.trainState = station === 'city' ? 'onboard_to_village' : 'onboard_to_city';
+        ag.bundle.root.visible = false;
+        ag.activity =
+          station === 'city'
+            ? 'Riding Intercity Express → Kisanpur Village'
+            : 'Riding Intercity Express → Live City Central';
+        this.trainOnboardIds.add(ag.id);
+      }
+    }
+  }
+
   private updateTrain(dt: number): void {
-    this.trainProgress = (this.trainProgress + dt * 0.022) % 1;
-    const spacing = 0.0175;
+    const cruiseSpeed = 0.0175;
+
+    if (this.trainPhase === 'boarding_city' || this.trainPhase === 'boarding_village') {
+      this.trainCurrentSpeed = 0;
+      // Continuously board any waiting citizens who arrive at platform during the 3.8s stop!
+      this.handleStationStop(this.trainPhase === 'boarding_city' ? 'city' : 'village');
+      this.trainDwellTimer -= dt;
+      if (this.trainDwellTimer <= 0) {
+        this.trainPhase = this.trainPhase === 'boarding_city' ? 'moving_to_village' : 'moving_to_city';
+        this.emitTrainTelemetry(true);
+      }
+    } else {
+      const targetStopT = this.trainPhase === 'moving_to_village' ? VILLAGE_STATION_T : CITY_STATION_T;
+      let distAhead = (targetStopT - this.trainProgress + 1) % 1;
+      // Smooth braking approach near platform
+      const desiredSpeed = distAhead < 0.035 ? Math.max(0.004, cruiseSpeed * (distAhead / 0.035)) : cruiseSpeed;
+      this.trainCurrentSpeed = THREE.MathUtils.damp(this.trainCurrentSpeed, desiredSpeed, 4.5, dt);
+
+      const step = this.trainCurrentSpeed * dt;
+      if (distAhead <= step + 0.0025 && this.trainLastStation !== (this.trainPhase === 'moving_to_village' ? 'village' : 'city')) {
+        this.trainProgress = targetStopT;
+        this.trainCurrentSpeed = 0;
+        const arrivedAt: 'city' | 'village' = this.trainPhase === 'moving_to_village' ? 'village' : 'city';
+        this.trainLastStation = arrivedAt;
+        this.trainPhase = arrivedAt === 'village' ? 'boarding_village' : 'boarding_city';
+        this.trainDwellTimer = 3.8;
+        this.handleStationStop(arrivedAt);
+        this.emitTrainTelemetry(true);
+      } else {
+        this.trainProgress = (this.trainProgress + step) % 1;
+        if (distAhead > 0.05) {
+          this.trainLastStation = null;
+        }
+      }
+    }
+
+    const spacing = 0.0082;
     for (let i = 0; i < this.trainCars.length; i++) {
       const t = (this.trainProgress - i * spacing + 1) % 1;
       const pt = getRailwayPointAt(t);
@@ -1686,6 +2472,8 @@ export class CityEngine {
       car.position.set(pt.x, 3.92, pt.z);
       car.rotation.y = pt.angle;
     }
+
+    this.emitTrainTelemetry(false);
   }
 
   private updateWeather(dt: number): void {
@@ -1732,12 +2520,36 @@ export class CityEngine {
   }
 
   private updateCitizens(dt: number): void {
+    const coachCar = this.trainCars[1] ?? this.trainCars[0];
     for (const ag of this.citizenAgents.values()) {
       if (ag.isDead) continue;
 
-      if (ag.mateId && ag.id > ag.mateId) {
+      // 1. Onboard the Intercity Express Train! Sync position to coach so Follow Camera rides with them
+      if (ag.trainState === 'onboard_to_village' || ag.trainState === 'onboard_to_city') {
+        if (coachCar) {
+          ag.bundle.root.position.set(coachCar.position.x, coachCar.position.y + 0.2, coachCar.position.z);
+          ag.bundle.bodyPivot.rotation.y = coachCar.rotation.y;
+        }
+        ag.workProgress = 0;
+        continue;
+      }
+
+      // 2. Mate Following (only if leader is walking in the same region and not on a train)
+      if (
+        ag.mateId &&
+        ag.id > ag.mateId &&
+        ag.trainState === 'none'
+      ) {
         const leader = this.citizenAgents.get(ag.mateId);
-        if (leader && !leader.isDead) {
+        if (
+          leader &&
+          !leader.isDead &&
+          leader.trainState === 'none' &&
+          Math.hypot(
+            leader.bundle.root.position.x - ag.bundle.root.position.x,
+            leader.bundle.root.position.z - ag.bundle.root.position.z
+          ) < 42
+        ) {
           const lp = leader.bundle.root.position;
           ag.targetX = lp.x + 1.35;
           ag.targetZ = lp.z + 0.9;
@@ -1751,7 +2563,7 @@ export class CityEngine {
       const dz = ag.targetZ - pos.z;
       const dist = Math.hypot(dx, dz);
 
-      if (ag.state === 'walk' && dist > 0.35) {
+      if (ag.state === 'walk' && dist > 0.45) {
         const step = Math.min(dist, ag.speed * dt);
         pos.x += (dx / dist) * step;
         pos.z += (dz / dist) * step;
@@ -1769,23 +2581,73 @@ export class CityEngine {
         ag.bundle.leftArm.rotation.x = -swing * 0.8;
         ag.bundle.rightArm.rotation.x = swing * 0.8;
         ag.bundle.bodyPivot.position.y = Math.abs(Math.sin(ag.walkPhase)) * 0.08;
-      } else {
+        continue;
+      }
+
+      // Arrived at Train Platform -> Wait patiently until Express Train stops!
+      if (ag.trainState === 'waiting_city' || ag.trainState === 'waiting_village') {
         ag.bundle.leftLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.leftLeg.rotation.x, 0, 8, dt);
         ag.bundle.rightLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.rightLeg.rotation.x, 0, 8, dt);
         ag.bundle.leftArm.rotation.x = THREE.MathUtils.damp(ag.bundle.leftArm.rotation.x, 0, 8, dt);
         ag.bundle.rightArm.rotation.x = THREE.MathUtils.damp(ag.bundle.rightArm.rotation.x, 0, 8, dt);
-        ag.bundle.bodyPivot.position.y = THREE.MathUtils.damp(ag.bundle.bodyPivot.position.y, 0, 8, dt);
+        ag.activity =
+          ag.trainState === 'waiting_city'
+            ? 'Waiting on Platform 1 for Kisanpur Express Train'
+            : 'Waiting on Kisanpur Platform for City Express Train';
+        continue;
+      }
 
-        if (!(ag.mateId && ag.id > ag.mateId)) {
-          ag.stateTimer -= dt;
-          if (ag.stateTimer <= 0) {
-            const next = this.pickNextWalkTarget(ag.homeX, ag.homeZ);
-            ag.targetX = next.x;
-            ag.targetZ = next.z;
-            ag.activity = next.activity;
-            ag.state = 'walk';
-            ag.stateTimer = 2.0 + Math.random() * 3.5;
-          }
+      // 3. Arrived at a Farm or Workplace -> Start Real Paid Work / Farming Shift!
+      const nearWork = Math.hypot(pos.x - ag.workX, pos.z - ag.workZ) < 4.5;
+      const inFarmZone = getRegionAt(pos.x, pos.z) === 'farmland';
+      if (ag.state === 'walk' && (ag.isFarming || inFarmZone || nearWork)) {
+        ag.state = 'work';
+        ag.workProgress = 0;
+        ag.activity =
+          ag.isFarming || inFarmZone
+            ? `Farming & harvesting at ${ag.workLocationLabel}`
+            : `Working live ${ag.jobTitle} shift`;
+      }
+
+      if (ag.state === 'work') {
+        // Active Working / Harvesting Arm & Body Animation!
+        ag.walkPhase += dt * 7.2;
+        ag.bundle.leftLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.leftLeg.rotation.x, 0, 8, dt);
+        ag.bundle.rightLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.rightLeg.rotation.x, 0, 8, dt);
+        ag.bundle.leftArm.rotation.x = -0.55 + Math.sin(ag.walkPhase) * 0.45;
+        ag.bundle.rightArm.rotation.x = -0.55 - Math.sin(ag.walkPhase) * 0.45;
+        ag.bundle.bodyPivot.position.y = Math.abs(Math.sin(ag.walkPhase * 0.5)) * 0.04;
+
+        ag.workProgress += dt / ag.workDuration;
+        if (ag.workProgress >= 1) {
+          ag.workProgress = 0;
+          const isHarvest = ag.isFarming || inFarmZone;
+          const earned = isHarvest
+            ? 4200 + Math.floor(Math.random() * 2100)
+            : 1400 + Math.floor(Math.random() * 2400);
+          const summary = isHarvest
+            ? `Harvested fresh crops at ${ag.workLocationLabel} (+₹${earned.toLocaleString('en-IN')})`
+            : `Completed ${ag.jobTitle} work shift (+₹${earned.toLocaleString('en-IN')})`;
+          this.callbacks.onWorkShiftComplete(ag.id, earned, summary, isHarvest);
+          ag.state = 'idle';
+          ag.stateTimer = 1.6 + Math.random() * 2.0;
+          ag.activity = summary;
+        }
+        continue;
+      }
+
+      // 4. Idle / Socializing pause -> then pick next autonomous task
+      ag.bundle.leftLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.leftLeg.rotation.x, 0, 8, dt);
+      ag.bundle.rightLeg.rotation.x = THREE.MathUtils.damp(ag.bundle.rightLeg.rotation.x, 0, 8, dt);
+      ag.bundle.leftArm.rotation.x = THREE.MathUtils.damp(ag.bundle.leftArm.rotation.x, 0, 8, dt);
+      ag.bundle.rightArm.rotation.x = THREE.MathUtils.damp(ag.bundle.rightArm.rotation.x, 0, 8, dt);
+      ag.bundle.bodyPivot.position.y = THREE.MathUtils.damp(ag.bundle.bodyPivot.position.y, 0, 8, dt);
+
+      if (!(ag.mateId && ag.id > ag.mateId)) {
+        ag.stateTimer -= dt;
+        if (ag.stateTimer <= 0) {
+          this.assignNextAutonomousTask(ag);
+          ag.stateTimer = 2.0 + Math.random() * 3.2;
         }
       }
     }
@@ -1857,18 +2719,45 @@ export class CityEngine {
   }
 
   private updateCameraControls(realDt: number): void {
-    // Live Citizen Follow Camera
-    if (this.followCitizenId) {
+    // 1. Watch / Ride the Intercity Express Train
+    if (this.followTrain && this.trainCars.length > 0) {
+      const loco = this.trainCars[0];
+      const p = loco.position;
+      this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, p.x, 5.5, realDt);
+      this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, p.y + 0.6, 5.5, realDt);
+      this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, p.z, 5.5, realDt);
+
+      this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, p.x + 22, 4.5, realDt);
+      this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, p.y + 16, 4.5, realDt);
+      this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, p.z + 22, 4.5, realDt);
+    } else if (this.followCitizenId) {
+      // 2. Upgraded 3-Mode Director Follow Camera (Isometric / Close Over-Shoulder / Cinematic Orbit)
       const ag = this.citizenAgents.get(this.followCitizenId);
       if (ag) {
         const p = ag.bundle.root.position;
-        this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, p.x, 5.5, realDt);
-        this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, 1.3, 5.5, realDt);
-        this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, p.z, 5.5, realDt);
+        this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, p.x, 6.2, realDt);
+        this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, p.y + 1.35, 6.2, realDt);
+        this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, p.z, 6.2, realDt);
 
-        this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, p.x + 16, 5.0, realDt);
-        this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, 14.5, 5.0, realDt);
-        this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, p.z + 16, 5.0, realDt);
+        let desiredCamX = p.x + 16;
+        let desiredCamY = p.y + 14.5;
+        let desiredCamZ = p.z + 16;
+
+        if (this.followCameraMode === 'close') {
+          const yaw = ag.bundle.bodyPivot.rotation.y;
+          desiredCamX = p.x - Math.sin(yaw) * 6.8 + Math.cos(yaw) * 1.4;
+          desiredCamY = p.y + 4.6;
+          desiredCamZ = p.z - Math.cos(yaw) * 6.8 - Math.sin(yaw) * 1.4;
+        } else if (this.followCameraMode === 'orbit') {
+          this.followOrbitAngle += realDt * 0.45;
+          desiredCamX = p.x + Math.cos(this.followOrbitAngle) * 11.5;
+          desiredCamY = p.y + 7.6;
+          desiredCamZ = p.z + Math.sin(this.followOrbitAngle) * 11.5;
+        }
+
+        this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, desiredCamX, 5.2, realDt);
+        this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, desiredCamY, 5.2, realDt);
+        this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, desiredCamZ, 5.2, realDt);
       }
     } else if (this.flyTargetPos && this.flyCamPos) {
       this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, this.flyTargetPos.x, 4.5, realDt);
@@ -1888,7 +2777,7 @@ export class CityEngine {
       }
     }
 
-    const panSpeed = 28 * realDt;
+    const panSpeed = 42 * realDt;
     let moveX = 0;
     let moveZ = 0;
     if (this.keysPressed.has('KeyW') || this.keysPressed.has('ArrowUp')) moveZ -= 1;
@@ -1899,6 +2788,7 @@ export class CityEngine {
     if (moveX !== 0 || moveZ !== 0) {
       this.flyTargetPos = null;
       this.flyCamPos = null;
+      this.followTrain = false;
       if (this.followCitizenId) {
         this.followCitizenId = null;
         this.callbacks.onFollowStop();
@@ -1919,7 +2809,7 @@ export class CityEngine {
 
   private emitTelemetryIfNeeded(now: number): void {
     const id = this.followCitizenId ?? this.trackedCitizenId;
-    if (!id || now - this.lastTelemetryAt < 450) return;
+    if (!id || now - this.lastTelemetryAt < 400) return;
     this.lastTelemetryAt = now;
     const ag = this.citizenAgents.get(id);
     if (!ag) return;
@@ -1928,6 +2818,9 @@ export class CityEngine {
       citizenId: id,
       activity: ag.activity,
       zone: getZoneNameAt(pos.x, pos.z),
+      region: getRegionAt(pos.x, pos.z),
+      workProgress: Math.round(ag.workProgress * 100),
+      onTrain: ag.trainState === 'onboard_to_village' || ag.trainState === 'onboard_to_city',
       x: Math.round(pos.x),
       z: Math.round(pos.z),
     });
